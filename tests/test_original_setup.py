@@ -158,6 +158,7 @@ def test_bad_folder_or_child_is_never_bound(pilot, monkeypatch):
         ("child_acl", False),
         ("wrong_child", False),
         ("content_changed", False),
+        ("etag_changed", False),
     ],
 )
 def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
@@ -240,7 +241,9 @@ def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
             return resp({"id": "new_file"})
         assert p.endswith("/new_file") and req.method == "GET"
         if "/v2/" in p:
-            return resp({"id": "new_file", "etag": '"stable"'})
+            reread = observed.count(("GET", "/drive/v2/files/new_file")) > 1
+            etag = '"changed"' if fault == "etag_changed" and reread else '"stable"'
+            return resp({"id": "new_file", "etag": etag})
         if req.url.params.get("alt") == "media":
             return httpx.Response(
                 200, content=b"oops" if fault == "content_changed" else b""
@@ -278,7 +281,15 @@ def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
     assert setup.main(argv) == (0 if ok else 1)
     assert len(posts) == (
         1
-        if fault in (None, "wrong_type", "child_acl", "wrong_child", "content_changed")
+        if fault
+        in (
+            None,
+            "wrong_type",
+            "child_acl",
+            "wrong_child",
+            "content_changed",
+            "etag_changed",
+        )
         else 0
     )
     assert (args["state"] / "publication-map.yaml").exists() == ok
@@ -391,7 +402,8 @@ def test_native_destination_name_is_not_reserved(tmp_path, monkeypatch):
         pass
 
 
-def test_first_publication_pin_survives_provider_handoff(pilot, monkeypatch):
+@pytest.mark.parametrize("mismatch", ["commit", "blob", "sha256"])
+def test_first_publication_pin_survives_provider_handoff(pilot, monkeypatch, mismatch):
     from types import SimpleNamespace
     from dataclasses import replace
     from notebooklm_mcp.doc_refresh import google_markdown_transport as markdown
@@ -417,9 +429,10 @@ def test_first_publication_pin_survives_provider_handoff(pilot, monkeypatch):
             pass
 
         def read(self, ident):
-            return Snapshot(ident, '"rev"', self.content)
+            return Snapshot(ident, f'"rev{self.writes}"', self.content)
 
         def write(self, ident, data, etag):
+            assert etag == self.read(ident).etag
             self.writes += 1
             self.content = data
 
@@ -429,21 +442,43 @@ def test_first_publication_pin_survives_provider_handoff(pilot, monkeypatch):
     factory = provider.transport_factory(
         cfg, individual=True, conditional_write_evidence="fixture only"
     )
-    nextjob = SimpleNamespace(
-        revision="0" * 40, source=replace(source, text="# New content")
-    )
-    with factory(nextjob, "new_file") as t:
-        with pytest.raises(ValueError):
+    from notebooklm_mcp.doc_refresh.individual_publication import publish
+    from notebooklm_mcp.doc_refresh.publication_state import MapStore, StateError
+
+    store = MapStore(args["state"] / "publication-map.yaml")
+    original = SimpleNamespace(revision=args["commit"], source=source)
+    mismatched = {
+        "commit": SimpleNamespace(revision="0" * 40, source=source),
+        "blob": SimpleNamespace(
+            revision=args["commit"], source=replace(source, source_revision="0" * 40)
+        ),
+        "sha256": SimpleNamespace(
+            revision=args["commit"], source=replace(source, text="# Different bytes")
+        ),
+    }[mismatch]
+    with factory(mismatched, "new_file") as t:
+        with pytest.raises(ValueError, match="planner_guard"):
             t.read("new_file")
-        with pytest.raises(ValueError):
-            t.write("new_file", b"wrong", '"rev"')
     assert media.writes == 0
-    with factory(
-        SimpleNamespace(revision=args["commit"], source=source), "new_file"
-    ) as t:
-        assert t.read("new_file").content == b""
-        t.write("new_file", source.text.encode(), '"rev"')
+    with factory(original, "new_file") as t:
+        assert publish(store, source, artifact.receipt, t) == "replace_bytes"
+    assert media.content == source.text.encode() and media.writes == 1
+    # Once established, exercise a genuine next fixture revision through the normal
+    # map/ETag publisher, including refusal of a nonempty, manually changed base.
+    (args["repo"] / source.path).write_bytes(b"# Next fixture revision\r\n")
+    git(args["repo"], "commit", "-qam", "new fixture revision")
+    rev = git(args["repo"], "rev-parse", "HEAD")
+    updated = build_bundle(args["repo"], rev, manifest_path=args["manifest"])
+    (new_source,) = updated.documents
+    nextjob = SimpleNamespace(revision=rev, source=new_source)
+    media.content = b"# drift"
+    with (
+        factory(nextjob, "new_file") as t,
+        pytest.raises(StateError, match="Remote manual edit"),
+    ):
+        publish(store, new_source, updated.receipt, t)
+    assert media.writes == 1
+    media.content = source.text.encode()
     with factory(nextjob, "new_file") as t:
-        assert t.read("new_file").content == source.text.encode()
-        t.write("new_file", nextjob.source.text.encode(), '"rev"')
-    assert media.writes == 2
+        assert publish(store, new_source, updated.receipt, t) == "replace_bytes"
+    assert media.writes == 2 and media.content == new_source.text.encode()
