@@ -81,14 +81,16 @@ class PublisherConfig:
     email: str
     permission_id: str | None
     destinations: Mapping[str, DestinationExpectation]
+    initial_original: tuple[str, str, str] | None = None
 
 
-def load_config(path: Path, *, live: bool = False) -> PublisherConfig:
+def load_config(path: Path, *, live: bool = False, setup: bool = False) -> PublisherConfig:
     """No discovery/defaults for identity or destinations; null permission is setup-only."""
     value = read_json(path)
     config = None
     try:
-        if set(value) != {'version', 'keychain_path', 'client_id', 'email',
+        optional = {'initial_original'} if not setup and 'initial_original' in value else set()
+        if set(value) - optional != {'version', 'keychain_path', 'client_id', 'email',
                           'permission_id', 'destinations'} or type(value['version']) is not int \
                 or value['version'] != 1:
             raise ValueError('schema')
@@ -103,12 +105,22 @@ def load_config(path: Path, *, live: bool = False) -> PublisherConfig:
             raise ValueError('destinations')
         destinations = {}
         for name, entry in value['destinations'].items():
-            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', name) \
+            pattern = r'setup:[0-9a-f]{64}' if setup else r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}'
+            if not re.fullmatch(pattern, name) \
                     or not isinstance(entry, dict) or set(entry) != {'document_id', 'parent_id'}:
                 raise ValueError('destination schema')
             destinations[name] = DestinationExpectation(**entry)
+        initial = None
+        if optional:
+            pin = value['initial_original']
+            if (not isinstance(pin, dict) or set(pin) != {'commit','blob','sha256'}
+                    or len(destinations) != 1 or not re.fullmatch(r'[0-9a-f]{64}',next(iter(destinations)))
+                    or not all(re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})',pin[k]) for k in ('commit','blob'))
+                    or not re.fullmatch(r'[0-9a-f]{64}',pin['sha256'])):
+                raise ValueError('invalid initial-original pin')
+            initial = (pin['commit'],pin['blob'],pin['sha256'])
         config = PublisherConfig(selection, client.client_id, value['email'], permission,
-                                 MappingProxyType(destinations))
+                                 MappingProxyType(destinations), initial)
     except Exception:
         pass
     if config is None:
@@ -151,6 +163,31 @@ def check_grant(config: PublisherConfig, grant: StoredGrant, *, require_pin=True
         raise ProviderError('grant_mismatch')
 
 
+
+def _verified_credential(config):
+    failure, grant, lease = None, None, None
+    try:
+        raw = KeychainStore(config.selection).read(interactive=False)
+    except KeychainError as error:
+        failure = 'keychain_' + error.code if error.code in KEYCHAIN_ERROR_CODES else 'keychain_unavailable'
+    if failure:
+        raise ProviderError(failure)
+    try:
+        grant = StoredGrant.parse(raw)
+    except OAuthError:
+        failure = 'grant_invalid'
+    if failure:
+        raise ProviderError(failure)
+    check_grant(config, grant)
+    try:
+        with OAuthClient() as client:
+            lease = client.refresh(grant)
+    except OAuthError as error:
+        failure = 'oauth_' + error.code if error.code in ERROR_CODES else 'refresh_failed'
+    if failure:
+        raise ProviderError(failure)
+    return lease, grant.account
+
 def transport_factory(config: PublisherConfig, *, individual=False, conditional_write_evidence=None):
     """Construct a lazy factory. No credential I/O until a specific job is entered."""
     @contextmanager
@@ -164,38 +201,36 @@ def transport_factory(config: PublisherConfig, *, individual=False, conditional_
             name = document_key(job.source)
         else:
             name = job.repo.absolute().name
+        if not individual and config.initial_original is not None:
+            raise ProviderError('destination_unconfigured')
         destination = config.destinations.get(name)
         if destination is None:
             raise ProviderError('destination_unconfigured')
         if destination.document_id != document_id:
             raise ProviderError('destination_mismatch')
-        failure, grant, lease = None, None, None
-        try:
-            raw = KeychainStore(config.selection).read(interactive=False)
-        except KeychainError as error:
-            failure = 'keychain_' + error.code if error.code in KEYCHAIN_ERROR_CODES else 'keychain_unavailable'
-        if failure:
-            raise ProviderError(failure)
-        try:
-            grant = StoredGrant.parse(raw)
-        except OAuthError:
-            failure = 'grant_invalid'
-        if failure:
-            raise ProviderError(failure)
-        check_grant(config, grant)
-        try:
-            with OAuthClient() as client:
-                lease = client.refresh(grant)
-        except OAuthError as error:
-            failure = 'oauth_' + error.code if error.code in ERROR_CODES else 'refresh_failed'
-        if failure:
-            raise ProviderError(failure)
+        lease, account = _verified_credential(config)
         if individual:
             from .google_markdown_transport import GoogleMarkdownTransport
-            transport = GoogleMarkdownTransport(lease, grant.account, destination,
+            transport = GoogleMarkdownTransport(lease, account, destination,
                 conditional_write_evidence=conditional_write_evidence)
         else:
-            transport = GoogleDocsTransport(lease, grant.account, destination)
+            transport = GoogleDocsTransport(lease, account, destination)
         with transport as active:
-            yield active
+            if config.initial_original is None:
+                yield active
+            else:
+                from .original_setup_transport import PinnedInitialPublication
+                yield PinnedInitialPublication(active, job, config.initial_original)
     return factory
+
+@contextmanager
+def setup_transport(config, key, folder):
+    """Separate one-source, parent-pinned setup grant. No ordinary destinations."""
+    from .original_setup_transport import GoogleOriginalSetupTransport
+    pin = 'setup:' + key
+    if (not re.fullmatch(r'[0-9a-f]{64}', key) or set(config.destinations) != {pin}
+            or not config.permission_id or config.destinations[pin].document_id != folder):
+        raise ProviderError('destination_unconfigured')
+    lease, account = _verified_credential(config)
+    with GoogleOriginalSetupTransport(lease, account, config.destinations[pin]) as client:
+        yield client
