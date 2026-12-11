@@ -53,6 +53,16 @@ def run(mode, *, repo, commit, manifest, state, path, notebook, config, folder, 
         state == state.resolve() and not state.is_relative_to(repo.resolve()),
         "unsafe state path",
     )
+    work_root = Path.home() / "LocalWork" / "Codex"
+    require(
+        work_root in state.parents
+        and not any(
+            (p / ".git").exists()
+            or ((p / "HEAD").exists() and (p / "objects").is_dir())
+            for p in (state, *state.parents)
+        ),
+        "pilot state must be in local operations storage outside Git",
+    )
     info = state.stat()
     require(
         stat.S_ISDIR(info.st_mode)
@@ -82,8 +92,8 @@ def run(mode, *, repo, commit, manifest, state, path, notebook, config, folder, 
         len(title) <= 200 and re.fullmatch(r"\[C021\] [A-Za-z0-9_. /-]+\.md", title),
         "unsupported title",
     )
-    cfg = load_config(config, live=True)
-    pin = "setup-" + key
+    cfg = load_config(config, live=True, setup=True)
+    pin = "setup:" + key
     require(
         set(cfg.destinations) == {pin} and cfg.destinations[pin].document_id == folder,
         "exact setup-folder authorization required",
@@ -159,6 +169,9 @@ def run(mode, *, repo, commit, manifest, state, path, notebook, config, folder, 
             client_id=cfg.client_id,
             email=cfg.email,
             permission_id=cfg.permission_id,
+            initial_original=dict(
+                commit=commit, blob=provenance["blob_oid"], sha256=sha256
+            ),
             destinations={key: dict(document_id=file_id, parent_id=folder)},
         )
         if mode == "recover" and output.exists():

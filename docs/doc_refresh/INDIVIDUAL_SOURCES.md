@@ -70,10 +70,10 @@ import a notebook source or start automatic updates. Do not use an existing Goog
 Doc (even with a `.md` title) as a substitute.
 
 For each authorized original keep **one** stable, existing, owner-only setup directory
-outside Git and outside the production mirror. It must initially be empty (mode
+under `~/LocalWork/Codex`, outside any Git checkout and outside the production mirror. It must initially be empty (mode
 0700); keep the manifest and input config outside it. Use a separately prepared
 nonsecret provider config with the normal *same-app pinned account and client*, and
-exactly one destination named `setup-<document_key>`: `document_id` identifies the
+exactly one destination named `setup:<document_key>`: `document_id` identifies the
 approved folder itself and `parent_id` its actual parent. This distinct key is for
 setup only; regular individual publication still requires the actual file ID. Do
 not change the installed config. Inspect the folder in Drive for collisions with
@@ -101,7 +101,9 @@ to retry. Privacy checks are point-in-time checks, not a lock on future ACL edit
 On success the pilot directory holds `publication-map.yaml` and `provider.json`.
 Use the existing `repo-doc-publish publish --individual` workflow below with those
 explicit paths, the same reviewed manifest/commit, a separate receipts directory
-and the required real conditional-write qualification. Verify full remote bytes
+and the required real conditional-write qualification. The generated provider pins
+the approved commit, blob and SHA-256 while the file is empty; later revisions
+are allowed only against an established, independently verified nonempty base. Verify full remote bytes
 against Git **before** importing the exact Drive file into the approved notebook.
 Use `plan` for a later commit, not another setup. A green synthetic test is not
 Google access or a live refresh receipt.

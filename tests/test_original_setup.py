@@ -15,7 +15,8 @@ from tests.test_publication_credentials import configuration
 
 
 @pytest.fixture
-def pilot(tmp_path):
+def pilot(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
     root, manifest = selected_fixture.__wrapped__(tmp_path)
     data = yaml.safe_load(manifest.read_text())
     docs = data["repo_overrides"][root.name]["extra_docs"]
@@ -24,9 +25,9 @@ def pilot(tmp_path):
     commit = git(root, "rev-parse", "HEAD")
     (source,) = build_bundle(root, commit, manifest_path=manifest).documents
     key = document_key(source)
-    config = configuration(tmp_path, "setup-" + key)
-    state = tmp_path / "setup"
-    state.mkdir(mode=0o700)
+    config = configuration(tmp_path, "setup:" + key)
+    state = tmp_path / "LocalWork" / "Codex" / "one-original" / "state"
+    state.mkdir(mode=0o700, parents=True)
     return dict(
         repo=root,
         commit=commit,
@@ -265,7 +266,7 @@ def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
         with GoogleOriginalSetupTransport(
             lease,
             account,
-            cfg.destinations["setup-" + key],
+            cfg.destinations["setup:" + key],
             http_transport=httpx.MockTransport(handle),
         ) as t:
             yield t
@@ -282,6 +283,11 @@ def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
     )
     assert (args["state"] / "publication-map.yaml").exists() == ok
     assert all(method in ("GET", "POST") for method, _ in observed)
+    if ok:
+        # Checking ownership before the first ETag would admit a move in that gap.
+        assert observed.index(("GET", "/drive/v2/files/new_file")) < observed.index(
+            ("GET", "/drive/v3/files/new_file/permissions")
+        )
 
 
 @pytest.mark.parametrize(
@@ -289,7 +295,7 @@ def test_cli_fixed_http_contract(pilot, monkeypatch, fault, ok):
 )
 def test_provider_refuses_wrong_setup_pin_before_store(pilot, monkeypatch, key, folder):
     args, _ = pilot
-    cfg = provider.load_config(args["config"], live=True)
+    cfg = provider.load_config(args["config"], live=True, setup=True)
     monkeypatch.setattr(
         provider,
         "_verified_credential",
@@ -339,3 +345,105 @@ def test_setup_map_hands_off_to_existing_conditional_publisher(pilot, monkeypatc
         publish(store, source, artifact.receipt, media) == "unchanged"
         and media.writes == 1
     )
+
+
+@pytest.mark.parametrize("placement", ["another_repo", "outside_localwork"])
+def test_rejects_unapproved_state_before_any_side_effect(
+    pilot, tmp_path, monkeypatch, placement
+):
+    args, _ = pilot
+    parent = (
+        args["state"].parent if placement == "another_repo" else tmp_path / "mirror"
+    )
+    parent.mkdir(exist_ok=True)
+    if placement == "another_repo":
+        git(parent, "init", "-q")
+    bad = parent / "bad"
+    bad.mkdir(mode=0o700)
+    args["state"] = bad
+    remote = Remote()
+    wire(monkeypatch, remote)
+    with pytest.raises(ValueError):
+        setup.run("create", **args)
+    assert not list(bad.iterdir()) and remote.creates == 0
+
+
+def test_native_destination_name_is_not_reserved(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pathlib import Path
+
+    name = "setup-" + "1" * 64
+    cfg = provider.load_config(configuration(tmp_path, name), live=True)
+
+    class Reached(Exception):
+        pass
+
+    def native(c):
+        raise Reached()
+
+    monkeypatch.setattr(provider, "_verified_credential", native)
+    with (
+        pytest.raises(Reached),
+        provider.transport_factory(cfg)(
+            SimpleNamespace(repo=Path(name)), "synthetic-doc"
+        ),
+    ):
+        pass
+
+
+def test_first_publication_pin_survives_provider_handoff(pilot, monkeypatch):
+    from types import SimpleNamespace
+    from dataclasses import replace
+    from notebooklm_mcp.doc_refresh import google_markdown_transport as markdown
+
+    args, key = pilot
+    wire(monkeypatch, Remote())
+    setup.run("create", **args)
+    cfg = provider.load_config(args["state"] / "provider.json", live=True)
+    artifact = build_bundle(
+        args["repo"], args["commit"], manifest_path=args["manifest"]
+    )
+    (source,) = artifact.documents
+
+    class Media:
+        def __init__(self):
+            self.content = b""
+            self.writes = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def read(self, ident):
+            return Snapshot(ident, '"rev"', self.content)
+
+        def write(self, ident, data, etag):
+            self.writes += 1
+            self.content = data
+
+    media = Media()
+    monkeypatch.setattr(provider, "_verified_credential", lambda c: (None, None))
+    monkeypatch.setattr(markdown, "GoogleMarkdownTransport", lambda *a, **k: media)
+    factory = provider.transport_factory(
+        cfg, individual=True, conditional_write_evidence="fixture only"
+    )
+    nextjob = SimpleNamespace(
+        revision="0" * 40, source=replace(source, text="# New content")
+    )
+    with factory(nextjob, "new_file") as t:
+        with pytest.raises(ValueError):
+            t.read("new_file")
+        with pytest.raises(ValueError):
+            t.write("new_file", b"wrong", '"rev"')
+    assert media.writes == 0
+    with factory(
+        SimpleNamespace(revision=args["commit"], source=source), "new_file"
+    ) as t:
+        assert t.read("new_file").content == b""
+        t.write("new_file", source.text.encode(), '"rev"')
+    with factory(nextjob, "new_file") as t:
+        assert t.read("new_file").content == source.text.encode()
+        t.write("new_file", nextjob.source.text.encode(), '"rev"')
+    assert media.writes == 2

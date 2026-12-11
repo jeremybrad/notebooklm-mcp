@@ -13,6 +13,42 @@ FILES = "https://www.googleapis.com/drive/v3/files"
 FOLDER = "application/vnd.google-apps.folder"
 
 
+class PinnedInitialPublication:
+    """Keep setup's immutable first-upload instruction until nonempty content exists.
+
+    The normal publisher verifies the observed base against its local map and the
+    underlying transport still enforces If-Match. No stale read authorizes a write.
+    """
+
+    def __init__(self, active, job, pin):
+        from .individual_publication import digest
+
+        self._active = active
+        self._source_hash = digest(job.source.text.encode("utf-8"))
+        self._approved = (
+            job.revision,
+            job.source.source_revision,
+            self._source_hash,
+        ) == pin
+        self._base = None
+
+    def read(self, file_id):
+        self._base = None
+        snap = self._active.read(file_id)
+        if snap.file_id != file_id or (not snap.content and not self._approved):
+            raise TransportError("planner_guard")
+        self._base = (file_id, snap.etag)
+        return snap
+
+    def write(self, file_id, content, etag):
+        from .individual_publication import digest
+
+        previous, self._base = self._base, None
+        if previous != (file_id, etag) or digest(content) != self._source_hash:
+            raise TransportError("planner_guard")
+        return self._active.write(file_id, content, etag)
+
+
 class GoogleOriginalSetupTransport(GoogleMarkdownTransport):
     def check_folder(self, title, key, *, collision):
         folder = self._destination.document_id
@@ -69,8 +105,8 @@ class GoogleOriginalSetupTransport(GoogleMarkdownTransport):
 
     def read_created(self, file_id, title, key, nonce):
         target = DestinationExpectation(file_id, self._destination.document_id)
-        self._preflight_target(target, self.MIME_TYPE, "canEdit")
         before = self._file_etag(file_id)
+        self._preflight_target(target, self.MIME_TYPE, "canEdit")
         meta = self._request(
             "GET", FILES + "/" + file_id, params={"fields": "id,name,appProperties"}
         )
