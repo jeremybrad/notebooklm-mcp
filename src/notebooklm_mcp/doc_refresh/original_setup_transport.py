@@ -50,9 +50,13 @@ class PinnedInitialPublication:
 
 
 class GoogleOriginalSetupTransport(GoogleMarkdownTransport):
+    def verify_folder(self):
+        """Read only: check pinned account, folder, parent, add ability and sole owner."""
+        self._preflight_target(self._destination, FOLDER, "canAddChildren")
+
     def check_folder(self, title, key, *, collision):
         folder = self._destination.document_id
-        self._preflight_target(self._destination, FOLDER, "canAddChildren")
+        self.verify_folder()
         if collision:
             # title/key are validated/restricted by setup. Escape Drive query literals too.
             escaped = title.replace(chr(92), chr(92) * 2).replace("'", chr(92) + "'")

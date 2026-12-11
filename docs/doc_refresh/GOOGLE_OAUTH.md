@@ -193,6 +193,44 @@ error. Retain prior failed-attempt accounting and replay fences. This source
 slice has only fictional offline tests; real Picker/browser/Cloud/credential-store
 acceptance remains untested.
 
+## Selecting one setup folder (operator only)
+
+Use `select-folder` only for a separately approved, attended folder consent. It
+uses the **same** Desktop app, existing account and exact `drive.file` scope. It
+is not run by file selection, a publisher, or a scheduler. First confirm the
+Picker API is available in the existing Cloud project, and coordinate a single
+credential writer. Enabling an API or changing any sharing setting is not part
+of this command.
+
+```sh
+repo-doc-auth select-folder --config "$SETUP_PROVIDER" --folder-id "$EXPECTED_FOLDER_ID"
+```
+
+Use the nonsecret one-original **setup** config described in
+[Individual originals](INDIVIDUAL_SOURCES.md#one-time-creation-of-an-empty-managed-original):
+exactly one `setup:<document_key>` entry, with the existing folder ID and its
+actual parent. An ordinary publisher config, a different ID, `--file-id`, or
+`--client-config` is refused. `select-file` remains file-only.
+
+Google's [Desktop Picker](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)
+receives `allow_folder_selection=true`, the folder MIME filter, the expected
+ID, and single selection. These settings filter the UI; they are not an access
+control. The loopback receiver still requires the returned selection to equal
+that single ID before exchanging the code. After checking account, client and
+scope, the command uses the candidate grant to verify the precise folder,
+parent, owner-only permissions and ability to add a child. None of those checks
+lists the folder's contents or writes to Drive. Only then does it display the
+account and folder ID for the operator's confirmation and update/read back the
+existing local grant. The confirmation is **not** a substitute for the owner's
+Google consent. A refusal, cancellation or verification failure does not undo
+consent already given to Google or revoke any earlier grant. Unknown credential
+write outcomes must be reconciled, never automatically retried.
+
+Success means the selected folder was verified at that moment and the grant
+was stored, not that a README was created, attached or will stay synchronized.
+Run approved original setup separately; it repeats its own privacy and identity
+checks. No live OAuth or publication acceptance is implied by synthetic tests.
+
 ## Failures and ownership
 
 | Fixed receipt code | Required action |
