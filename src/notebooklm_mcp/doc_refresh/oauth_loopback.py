@@ -160,9 +160,21 @@ def get_file_authorization_code(
                                    expected_file_id=file_id)
 
 
+def get_folder_authorization_code(
+    client: DesktopClient, *, folder_id: str, opener=None, timeout: float = 180,
+) -> tuple[str, str, str]:
+    """Ask for a folder but retain the same exact singleton callback contract."""
+    try:
+        _picker_file_id(folder_id)
+    except OAuthError:
+        raise LoopbackError('loopback_configuration') from None
+    return _get_authorization_code(client, opener=opener, timeout=timeout,
+                                   expected_file_id=folder_id, folder_only=True)
+
+
 def _get_authorization_code(
     client: DesktopClient, *, opener=None, timeout: float = 180,
-    expected_file_id: str | None = None,
+    expected_file_id: str | None = None, folder_only: bool = False,
 ) -> tuple[str, str, str]:
     """Return (code, exact redirect URI, PKCE verifier), without exchanging it.
 
@@ -187,9 +199,9 @@ def _get_authorization_code(
         except OSError:
             raise LoopbackError("loopback_unavailable") from None
         try:
-            url = (authorization_url(client, redirect_uri, state, verifier)
-                   if expected_file_id is None else authorization_url(
-                       client, redirect_uri, state, verifier, picker_file_id=expected_file_id))
+            selector = {} if expected_file_id is None else {
+                'picker_folder_id' if folder_only else 'picker_file_id': expected_file_id}
+            url = authorization_url(client, redirect_uri, state, verifier, **selector)
         except Exception:
             raise LoopbackError("loopback_configuration") from None
         if time.monotonic() >= deadline:

@@ -1,0 +1,1 @@
+- Add an attended, exact-folder Picker mode for a single pinned private setup destination. File-only selection, existing scopes and scheduled publication remain unchanged.

@@ -177,7 +177,7 @@ def _picker_file_id(value: str) -> str:
 
 
 def authorization_url(client: DesktopClient, redirect_uri: str, state: str, verifier: str,
-                      *, picker_file_id: str | None = None) -> str:
+                      *, picker_file_id: str | None = None, picker_folder_id: str | None = None) -> str:
     if not isinstance(client, DesktopClient) or not isinstance(state, str) or re.fullmatch(r'[A-Za-z0-9_-]{32,128}', state) is None:
         raise OAuthError('invalid_configuration')
     _redirect(redirect_uri)
@@ -188,7 +188,13 @@ def authorization_url(client: DesktopClient, redirect_uri: str, state: str, veri
         'scope': DRIVE_FILE_SCOPE, 'state': state, 'code_challenge': challenge,
         'code_challenge_method': 'S256', 'access_type': 'offline', 'prompt': 'consent',
     }
-    if picker_file_id is not None:
+    if picker_folder_id is not None:
+        if picker_file_id is not None:
+            raise OAuthError('invalid_configuration')
+        parameters.update(trigger_onepick='true', file_ids=_picker_file_id(picker_folder_id),
+                          allow_multiple='false', allow_folder_selection='true',
+                          mimetypes='application/vnd.google-apps.folder')
+    elif picker_file_id is not None:
         parameters.update(trigger_onepick='true', file_ids=_picker_file_id(picker_file_id),
                           allow_multiple='false', allow_folder_selection='false')
     return AUTHORIZE_URL + '?' + urlencode(parameters)
