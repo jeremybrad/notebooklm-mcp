@@ -253,21 +253,25 @@ class GoogleDocsTransport:
 
     def preflight(self) -> None:
         """Same-lease account, destination and complete owner-only permission checks."""
+        self._preflight_target(self._destination, self.MIME_TYPE, 'canEdit')
+
+    def _preflight_target(self, destination, mime_type, capability):
+        """Validate one exact owned My Drive target; return its checked metadata."""
         about = self._request('GET', 'https://www.googleapis.com/drive/v3/about',
                               params={'fields': 'user(permissionId,emailAddress)'})
         if not self._matches_user(about.get('user')):
             raise TransportError('account_mismatch')
-        file_url = 'https://www.googleapis.com/drive/v3/files/' + quote(self._destination.document_id, safe='')
+        file_url = 'https://www.googleapis.com/drive/v3/files/' + quote(destination.document_id, safe='')
         metadata = self._request('GET', file_url, params={
-            'fields': 'id,mimeType,trashed,parents,capabilities(canEdit),owners(permissionId,emailAddress)',
+            'fields': f'id,mimeType,trashed,parents,capabilities({capability}),owners(permissionId,emailAddress)',
         })
         owners = metadata.get('owners')
         capabilities = metadata.get('capabilities')
-        if (metadata.get('id') != self._destination.document_id
-                or metadata.get('mimeType') != self.MIME_TYPE
+        if (metadata.get('id') != destination.document_id
+                or metadata.get('mimeType') != mime_type
                 or metadata.get('trashed') is not False
-                or metadata.get('parents') != [self._destination.parent_id]
-                or not isinstance(capabilities, dict) or capabilities.get('canEdit') is not True
+                or metadata.get('parents') != [destination.parent_id]
+                or not isinstance(capabilities, dict) or capabilities.get(capability) is not True
                 or not isinstance(owners, list) or len(owners) != 1
                 or not self._matches_user(owners[0])):
             raise TransportError('destination_rejected')
@@ -298,6 +302,7 @@ class GoogleDocsTransport:
                 or permissions[0].get('type') != 'user' or permissions[0].get('role') != 'owner'
                 or permissions[0].get('deleted') is not False):
             raise TransportError('permissions_rejected')
+        return metadata
 
     def _check_document(self, document_id: str) -> None:
         self._check_lease()

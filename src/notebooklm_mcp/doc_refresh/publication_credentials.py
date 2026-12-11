@@ -151,6 +151,31 @@ def check_grant(config: PublisherConfig, grant: StoredGrant, *, require_pin=True
         raise ProviderError('grant_mismatch')
 
 
+
+def _verified_credential(config):
+    failure, grant, lease = None, None, None
+    try:
+        raw = KeychainStore(config.selection).read(interactive=False)
+    except KeychainError as error:
+        failure = 'keychain_' + error.code if error.code in KEYCHAIN_ERROR_CODES else 'keychain_unavailable'
+    if failure:
+        raise ProviderError(failure)
+    try:
+        grant = StoredGrant.parse(raw)
+    except OAuthError:
+        failure = 'grant_invalid'
+    if failure:
+        raise ProviderError(failure)
+    check_grant(config, grant)
+    try:
+        with OAuthClient() as client:
+            lease = client.refresh(grant)
+    except OAuthError as error:
+        failure = 'oauth_' + error.code if error.code in ERROR_CODES else 'refresh_failed'
+    if failure:
+        raise ProviderError(failure)
+    return lease, grant.account
+
 def transport_factory(config: PublisherConfig, *, individual=False, conditional_write_evidence=None):
     """Construct a lazy factory. No credential I/O until a specific job is entered."""
     @contextmanager
@@ -164,38 +189,32 @@ def transport_factory(config: PublisherConfig, *, individual=False, conditional_
             name = document_key(job.source)
         else:
             name = job.repo.absolute().name
+        if re.fullmatch(r'setup-[0-9a-f]{64}', name):
+            raise ProviderError('destination_unconfigured')
         destination = config.destinations.get(name)
         if destination is None:
             raise ProviderError('destination_unconfigured')
         if destination.document_id != document_id:
             raise ProviderError('destination_mismatch')
-        failure, grant, lease = None, None, None
-        try:
-            raw = KeychainStore(config.selection).read(interactive=False)
-        except KeychainError as error:
-            failure = 'keychain_' + error.code if error.code in KEYCHAIN_ERROR_CODES else 'keychain_unavailable'
-        if failure:
-            raise ProviderError(failure)
-        try:
-            grant = StoredGrant.parse(raw)
-        except OAuthError:
-            failure = 'grant_invalid'
-        if failure:
-            raise ProviderError(failure)
-        check_grant(config, grant)
-        try:
-            with OAuthClient() as client:
-                lease = client.refresh(grant)
-        except OAuthError as error:
-            failure = 'oauth_' + error.code if error.code in ERROR_CODES else 'refresh_failed'
-        if failure:
-            raise ProviderError(failure)
+        lease, account = _verified_credential(config)
         if individual:
             from .google_markdown_transport import GoogleMarkdownTransport
-            transport = GoogleMarkdownTransport(lease, grant.account, destination,
+            transport = GoogleMarkdownTransport(lease, account, destination,
                 conditional_write_evidence=conditional_write_evidence)
         else:
-            transport = GoogleDocsTransport(lease, grant.account, destination)
+            transport = GoogleDocsTransport(lease, account, destination)
         with transport as active:
             yield active
     return factory
+
+@contextmanager
+def setup_transport(config, key, folder):
+    """Separate one-source, parent-pinned setup grant. No ordinary destinations."""
+    from .original_setup_transport import GoogleOriginalSetupTransport
+    pin = 'setup-' + key
+    if (not re.fullmatch(r'[0-9a-f]{64}', key) or set(config.destinations) != {pin}
+            or not config.permission_id or config.destinations[pin].document_id != folder):
+        raise ProviderError('destination_unconfigured')
+    lease, account = _verified_credential(config)
+    with GoogleOriginalSetupTransport(lease, account, config.destinations[pin]) as client:
+        yield client

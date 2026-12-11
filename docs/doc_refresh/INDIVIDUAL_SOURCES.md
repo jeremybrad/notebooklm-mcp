@@ -43,7 +43,7 @@ pending intent and optional separately observed notebook source attestation.
 The existing native Docs entries remain separate within that same map. Whole-map
 validation prevents a file being bound twice, including across both formats.
 
-This implementation creates no Drive file or Notebook source and discovers no
+The batch implementation creates no Drive file or Notebook source and discovers no
 folder membership. `bind_empty` is a library primitive
 for explicit adoption of an inspected empty Markdown file, under the existing
 map transaction. Calling it is a governed state write, not upload permission.
@@ -58,6 +58,53 @@ SHA-256 of UTF-8 `repository + NUL + relative_path`, returned by `document_key`.
 Each key pins the existing `document_id`/`parent_id` shape to that Markdown file.
 This is configuration in the existing provider/map mechanism, not another registry.
 Do not modify installed bundle config as a side effect of preparing a pilot.
+
+## One-time creation of an empty managed original
+
+`repo-doc-setup-original` is an **explicit setup action**, separate from the batch
+publisher and scheduler. No file is uploaded by installing this command. Its only
+cloud mutation is a metadata-only create of one empty `text/markdown` file. Its
+local output is an isolated empty-file binding and file-pinned provider config for
+ordinary conditional publication. It cannot grant access to a folder, change an ACL,
+import a notebook source or start automatic updates. Do not use an existing Google
+Doc (even with a `.md` title) as a substitute.
+
+For each authorized original keep **one** stable, existing, owner-only setup directory
+outside Git and outside the production mirror. It must initially be empty (mode
+0700); keep the manifest and input config outside it. Use a separately prepared
+nonsecret provider config with the normal *same-app pinned account and client*, and
+exactly one destination named `setup-<document_key>`: `document_id` identifies the
+approved folder itself and `parent_id` its actual parent. This distinct key is for
+setup only; regular individual publication still requires the actual file ID. Do
+not change the installed config. Inspect the folder in Drive for collisions with
+the managed title `[C021] REPO - RELATIVE_PATH` (separators become ` - `). API
+search is limited to the app-visible inventory. Use a single operator and directory
+for this original. Parallel unrelated writers are outside this guarantee.
+
+```sh
+repo-doc-setup-original create --repo "$REPO" --commit "$FULL_COMMIT" \
+  --manifest "$MANIFEST" --path README.md --sha256 "$GIT_SHA256" \
+  --notebook "$NOTEBOOK_ID" --folder "$FOLDER_ID" \
+  --config "$SETUP_PROVIDER" --state "$PRIVATE_PILOT_DIR"
+```
+
+The command checks immutable bytes locally, account and folder ownership, full ACL,
+add capability and collisions, reserves a Google file ID and persists `intent.json`
+before the create request. Once intent exists, **do not start another create**. On
+an uncertain outcome use `recover` with the identical inputs and directory: it
+reads only that ID, never retries the POST and requires the exact operation marker,
+name, private folder, file type, owner, empty bytes and coherent ETag. If the file
+is missing, content has changed, the state is damaged, or binding has already been
+saved, stop and inspect privately. Never clear the reservation or change directories
+to retry. Privacy checks are point-in-time checks, not a lock on future ACL edits.
+
+On success the pilot directory holds `publication-map.yaml` and `provider.json`.
+Use the existing `repo-doc-publish publish --individual` workflow below with those
+explicit paths, the same reviewed manifest/commit, a separate receipts directory
+and the required real conditional-write qualification. Verify full remote bytes
+against Git **before** importing the exact Drive file into the approved notebook.
+Use `plan` for a later commit, not another setup. A green synthetic test is not
+Google access or a live refresh receipt.
 
 ### Explicit admission of an existing nonempty original
 

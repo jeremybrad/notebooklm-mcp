@@ -1,0 +1,1 @@
+- Add an isolated one-file Markdown setup command with private-folder checks, durable Drive ID reservation and read-only recovery. No automatic enrollment or scheduler changes.
