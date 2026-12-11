@@ -301,3 +301,13 @@ def test_unavailable_folder_does_not_store_or_retry(pilot, monkeypatch, capsys):
     assert setup.main(args) == 1 and state["bytes"] == previous.serialize()
     assert events == ["read", "folder-picker", "exchange", "refresh", "unavailable"]
     assert "folder_verification_http_rejected" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "first,last", [(ID, ID), ("other_folder", ID), (ID, "other_folder")]
+)
+def test_repeated_folder_arguments_refused_before_access(pilot, first, last):
+    args, _, events, _, _ = pilot
+    with pytest.raises(SystemExit) as error:
+        setup.main([*args[:-2], "--folder-id=" + first, "--folder-id", last])
+    assert error.value.code == 2 and events == []

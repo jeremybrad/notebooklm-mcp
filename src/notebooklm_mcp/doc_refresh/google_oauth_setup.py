@@ -94,12 +94,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--client-config', type=Path,
                         help='Setup only: private downloaded Desktop OAuth client JSON')
     parser.add_argument('--file-id', help='select-file only: exact one existing Drive file')
-    parser.add_argument('--folder-id', help='select-folder only: exact folder from its setup config')
+    parser.add_argument('--folder-id', action='append', help='select-folder only: exact folder from its setup config')
     args = parser.parse_args(argv)
     if args.folder_id is not None and args.mode != 'select-folder':
         parser.error('--folder-id is only for select-folder')
     if args.mode == 'select-folder':
-        if args.folder_id is None or args.file_id is not None or args.client_config is not None:
+        if (not args.folder_id or len(args.folder_id) != 1 or args.file_id is not None
+                or args.client_config is not None):
             parser.error('select-folder requires --folder-id and forbids --file-id and --client-config')
     elif args.mode == 'select-file':
         if args.client_config or args.file_id is None:
@@ -111,9 +112,9 @@ def main(argv: list[str] | None = None) -> int:
     failure = None
     try:
         if args.mode == 'select-folder':
-            _picker_file_id(args.folder_id)
+            folder_id = _picker_file_id(args.folder_id[0])
             cfg = load_config(args.config, live=True, setup=True)
-            return _select_one(cfg, args.folder_id, folder=True)
+            return _select_one(cfg, folder_id, folder=True)
         if args.mode == 'select-file':
             _picker_file_id(args.file_id)
         config = load_config(args.config, live=args.mode == 'select-file')
