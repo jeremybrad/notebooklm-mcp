@@ -14,8 +14,13 @@ original, its own private single-repo map and provider, and no mirror.
 Use absolute paths outside repositories for private state. Pin a reviewed
 [cohort](cohort.example.json) with one registered root, literal and effective
 origin equal, refs/heads/main and the digest of a manifest selecting only the
-required root README. Pin the cohort digest in the job, never derive it at run
-time. Protect the job, provider and installed code from unrelated writers.
+required root README. This is an operator review requirement. The runner pins
+those bytes and checks the resolved set at each commit, not whether every
+manifest declaration is mandatory. An optional README that exists can pass;
+an absent optional extra path need not appear in the resolved set. A missing
+README or a second resolved document stops the run before Google access.
+Pin the cohort digest in the job, never derive it at run time. Protect the job,
+provider and installed code from unrelated writers.
 Both modes fetch Git and check the remote tip again; plan reads configuration
 but never opens the Google transport. A locally unchanged plan is not Drive proof.
 
