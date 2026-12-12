@@ -18,7 +18,8 @@ from .source_bundle import build_bundle
 class ForwardStore(MapStore):
     """Repeat identity and ancestry checks inside the publisher transaction."""
 
-    def __init__(self, path, job, notebook, file_id):
+    def __init__(self, path, job, notebook, file_id, *, planning):
+        self.planning = planning
         super().__init__(path)
         self.job = job
         self.notebook = notebook
@@ -32,6 +33,8 @@ class ForwardStore(MapStore):
         entry = originals["README.md"]
         if (
             len(notebooks) != 1
+            or set(record) != {"notebook_id", KEY}
+            or (self.planning and entry["pending"] is not None)
             or record["notebook_id"] != self.notebook
             or len(originals) != 1
             or entry["file_id"] != self.file_id
@@ -74,7 +77,13 @@ def run(args):
             (source,) = bundle.documents
             if source.path != "README.md" or source.repo != job.repo.name:
                 raise StateError("Expected one README")
-            store = ForwardStore(args.map_path, job, args.notebook, args.file_id)
+            store = ForwardStore(
+                args.map_path,
+                job,
+                args.notebook,
+                args.file_id,
+                planning=args.mode == "plan",
+            )
             # Transactional save also reads its own pending intent. Reject
             # pre-existing intent here; publish repeats the guard under lock.
             entry = store.read().data["notebooks"][job.repo.name][KEY]["README.md"]

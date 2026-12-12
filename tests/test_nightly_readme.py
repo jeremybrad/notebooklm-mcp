@@ -195,3 +195,36 @@ def test_lost_response_never_replayed(pilot):
     assert nightly.main(args) != 0
     assert nightly.main(args) != 0
     assert calls == ["file_1"] and remote.writes == 2
+
+
+def test_mixed_map(pilot):
+    from pathlib import Path
+    from notebooklm_mcp.doc_refresh.publication_state import bind_empty as bind_doc
+    from tests.test_drive_publication import document
+
+    args, _, calls, root, *_ = pilot
+    bind_doc(MapStore(Path(args[3])), root.name, "notebook", document())
+    assert nightly.main(args) != 0
+    assert not calls
+
+
+def test_pending_between_plan_reads(pilot, monkeypatch):
+    from pathlib import Path
+
+    args, remote, calls, *_ = pilot
+    path = Path(args[3])
+    before = path.read_bytes()
+    remote.lose_response = True
+    assert nightly.main(args) != 0
+    pending = path.read_bytes()
+    assert pending != before
+    path.write_bytes(before)
+    original = nightly.execute
+
+    def concurrent(*a, **kw):
+        path.write_bytes(pending)
+        return original(*a, **kw)
+
+    monkeypatch.setattr(nightly, "execute", concurrent)
+    assert nightly.main(["plan", *args[1:]]) != 0
+    assert calls == ["file_1"]
