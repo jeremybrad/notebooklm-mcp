@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from . import publication_cohort as cohort
+from .google_markdown_transport import valid_conditional_evidence
 from .individual_batch import execute
 from .individual_publication import KEY, document_key
 from .publication_credentials import load_config, transport_factory
@@ -52,7 +53,9 @@ def run(args):
     if hashlib.sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Unapproved cohort")
     (repo,) = json.loads(raw, object_pairs_hook=cohort._pairs)["repositories"]
-    if repo["branch"] != "refs/heads/main" or not args.evidence.strip():
+    if repo["branch"] != "refs/heads/main" or not valid_conditional_evidence(
+        args.evidence
+    ):
         raise ValueError("Expected main and conditional evidence")
     with TemporaryDirectory() as directory:
         frozen = Path(directory).resolve() / "cohort.json"

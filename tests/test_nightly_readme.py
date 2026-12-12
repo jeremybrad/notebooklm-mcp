@@ -197,6 +197,14 @@ def test_lost_response_never_replayed(pilot):
     assert calls == ["file_1"] and remote.writes == 2
 
 
+@pytest.mark.parametrize("evidence", [" ", "bad\nref", "x" * 1025])
+@pytest.mark.parametrize("mode", ["plan", "publish"])
+def test_invalid_evidence(pilot, evidence, mode):
+    args, _, calls, *_ = pilot
+    assert nightly.main([mode, *args[1:-1], evidence]) != 0
+    assert not calls
+
+
 def test_mixed_map(pilot):
     from pathlib import Path
     from notebooklm_mcp.doc_refresh.publication_state import bind_empty as bind_doc
