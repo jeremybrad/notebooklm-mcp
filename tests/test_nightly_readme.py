@@ -1,5 +1,8 @@
 """One real Git repository, no network or credential access."""
 
+from notebooklm_mcp.doc_refresh import nightly_pair
+from pathlib import Path
+from dataclasses import replace
 from contextlib import nullcontext
 import hashlib
 import json
@@ -236,3 +239,160 @@ def test_pending_between_plan_reads(pilot, monkeypatch):
     monkeypatch.setattr(nightly, "execute", concurrent)
     assert nightly.main(["plan", *args[1:]]) != 0
     assert calls == ["file_1"]
+
+
+@pytest.fixture
+def pair_job(pilot, monkeypatch):
+    args, remote, calls, root, cohort, manifest = pilot
+    data = yaml.safe_load(manifest.read_text())
+    docs = data["repo_overrides"][root.name]["extra_docs"]
+    docs.append(dict(docs[0], path="docs/product_map.md"))
+    manifest.write_text(yaml.safe_dump(data))
+    info = json.loads(cohort.read_text())
+    info["manifest"]["sha256"] = sha(manifest)
+    cohort.write_text(json.dumps(info))
+    args[2] = sha(cohort)
+    args.insert(7, "file_2")
+    path = root / "docs/product_map.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("old map")
+    git(root, "add", "docs/product_map.md")
+    git(root, "commit", "-qm", "base map")
+    bundle = build_bundle(root, "HEAD", manifest_path=manifest)
+    source = next(s for s in bundle.documents if s.path == "docs/product_map.md")
+    other = Remote()
+    other.snapshot = replace(other.snapshot, file_id="file_2")
+    store = MapStore(Path(args[3]))
+    bind_empty(store, source, "notebook", other.snapshot)
+    publish(store, source, bundle.receipt, other)
+    path.write_text("new map")
+    git(root, "add", "docs/product_map.md")
+    git(root, "commit", "-qm", "map update")
+    path.write_text("dirty")
+    config = SimpleNamespace(
+        destinations=dict(nightly.load_config(Path(args[8])).destinations)
+    )
+    monkeypatch.setattr(nightly, "load_config", lambda *a, **kw: config)
+    config.destinations[document_key(source)] = SimpleNamespace(document_id="file_2")
+
+    def factory(*a, **kw):
+        def open_remote(job, fid):
+            calls.append(fid)
+            return nullcontext({"file_1": remote, "file_2": other}[fid])
+
+        return open_remote
+
+    monkeypatch.setattr(nightly, "transport_factory", factory)
+    return args, remote, other, calls, root, config
+
+
+def test_pair(pair_job):
+    args, first, second, calls, *_ = pair_job
+    assert nightly_pair.main(["plan", *args[1:]]) == 0 and not calls
+    assert nightly.main(args[:7] + args[8:]) == 1 and not calls
+    assert nightly_pair.main(args) == 0
+    assert (
+        first.snapshot.content == b"# Second\n"
+        and second.snapshot.content == b"new map"
+    )
+    assert nightly_pair.main(args) == 0 and first.writes == second.writes == 2
+    assert calls == ["file_1", "file_2"] * 2
+
+
+@pytest.mark.parametrize(
+    "case", ["duplicate", "swap", "provider", "missing", "rewind", "extra", "tip"]
+)
+def test_pair_closed(pair_job, case, monkeypatch):
+    args, _, _, calls, root, config = pair_job
+    if case == "duplicate":
+        args[7] = args[6]
+    if case == "swap":
+        args[6], args[7] = args[7], args[6]
+    if case == "provider":
+        list(config.destinations.values())[-1].document_id = "wrong"
+    if case == "extra":
+        config.destinations["extra"] = SimpleNamespace(document_id="file_3")
+    if case == "missing":
+        git(root, "rm", "-f", "docs/product_map.md")
+        git(root, "commit", "-qm", "gone")
+    if case == "rewind":
+        path = Path(args[3])
+        data = yaml.safe_load(path.read_text())
+        data["notebooks"][root.name][nightly.KEY]["docs/product_map.md"]["verified"][
+            "source"
+        ]["commit"] = git(root, "commit-tree", "HEAD^{tree}", "-m", "other")
+        path.write_text(yaml.safe_dump(data))
+    if case == "tip":
+        prior = nightly.cohort._git
+        monkeypatch.setattr(
+            nightly.cohort,
+            "_git",
+            lambda root, *a: "wrong" if a[0] == "ls-remote" else prior(root, *a),
+        )
+    assert nightly_pair.main(args) == 1 and not calls
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_pair_pending_stops_replay(pair_job, index):
+    args, first, second, calls, *_ = pair_job
+    (first, second)[index].lose_response = True
+    assert nightly_pair.main(args) == 1
+    assert nightly_pair.main(args) == 1
+    assert calls == ["file_1", "file_2"][: index + 1]
+
+
+def test_pending_sibling_at_lock(pair_job, monkeypatch):
+    args, first, second, calls, root, _ = pair_job
+    path = Path(args[3])
+    original = nightly.ForwardStore.transaction
+
+    def race(store):
+        data = yaml.safe_load(path.read_text())
+        entry = data["notebooks"][root.name][nightly.KEY]["docs/product_map.md"]
+        current = entry["verified"]
+        entry["pending"] = dict(
+            operation_id="a" * 32,
+            base_sha256=current["sha256"],
+            base_etag=current["etag"],
+            source=dict(current["source"]),
+            target_sha256="b" * 64,
+        )
+        if not getattr(store, "injected", False):
+            store.injected = True
+            path.write_text(yaml.safe_dump(data))
+        return original(store)
+
+    monkeypatch.setattr(nightly.ForwardStore, "transaction", race)
+    assert nightly_pair.main(args) == 1
+    assert calls == ["file_1"] and first.writes == second.writes == 1
+
+
+def test_unchanged_sibling_recovery(pair_job, capsys):
+    from notebooklm_mcp.doc_refresh.publication_batch import Job
+
+    args, first, second, calls, root, config = pair_job
+    git(root, "checkout", "HEAD~3", "--", "README.md")
+    git(root, "commit", "-qm", "restore original README bytes")
+    second.lose_response = True
+    assert nightly_pair.main(args) == 1
+    batch = json.loads(capsys.readouterr().out)
+    assert [i["status"] for i in batch["items"]] == ["success", "failed"]
+    assert batch["items"][0]["action"] == "unchanged"
+    store = MapStore(Path(args[3]))
+    prior = store.read()
+    entries = prior.data["notebooks"][root.name][nightly.KEY]
+    assert entries["docs/product_map.md"]["pending"] and first.writes == 1
+    result = nightly.execute(
+        "reconcile",
+        [Job(root, git(root, "rev-parse", "HEAD"))],
+        store,
+        Path(args[4]),
+        manifest_path=Path(json.loads(Path(args[1]).read_text())["manifest"]["path"]),
+        config=config,
+        transport_factory=nightly.transport_factory(),
+    )
+    assert (
+        result["error"] == "individual_preflight_failed"
+        and prior.raw == store.read().raw
+    )
+    assert calls == ["file_1", "file_2"]
