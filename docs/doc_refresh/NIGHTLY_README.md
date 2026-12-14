@@ -1,5 +1,7 @@
 # Nightly README (WOR-183)
 
+For the separate, opt-in two-original command see [Nightly pair](NIGHTLY_PAIR.md).
+
 This optional standalone module is for an already admitted, manually verified
 root README.md. It neither installs a service nor creates files in Drive.
 Keep the native Docs cohort and its scheduler separate. Use one writer for the

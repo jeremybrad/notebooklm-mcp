@@ -19,36 +19,42 @@ from .source_bundle import build_bundle
 class ForwardStore(MapStore):
     """Repeat identity and ancestry checks inside the publisher transaction."""
 
-    def __init__(self, path, job, notebook, file_id, *, planning):
+    def __init__(self, path, job, notebook, pins, *, planning):
         self.planning = planning
         super().__init__(path)
         self.job = job
         self.notebook = notebook
-        self.file_id = file_id
+        self.pins = pins
 
     def read(self):
         snapshot = super().read()
         notebooks = snapshot.data["notebooks"]
         record = notebooks[self.job.repo.name]
         originals = record[KEY]
-        entry = originals["README.md"]
         if (
             len(notebooks) != 1
             or set(record) != {"notebook_id", KEY}
-            or (self.planning and entry["pending"] is not None)
             or record["notebook_id"] != self.notebook
-            or len(originals) != 1
-            or entry["file_id"] != self.file_id
+            or set(originals) != set(self.pins)
         ):
             raise StateError("Invalid nightly binding")
-        base = entry["verified"]["source"]["commit"]
-        cohort._git(
-            self.job.repo, "merge-base", "--is-ancestor", base, self.job.revision
-        )
+        for path, entry in originals.items():
+            if entry["file_id"] != self.pins[path] or (
+                self.planning and entry["pending"] is not None
+            ):
+                raise StateError("Invalid nightly original")
+            base = entry["verified"]["source"]["commit"]
+            cohort._git(
+                self.job.repo, "merge-base", "--is-ancestor", base, self.job.revision
+            )
         return snapshot
 
 
 def run(args):
+    return _run(args, {"README.md": args.file_id})
+
+
+def _run(args, pins):
     raw = cohort._read(args.cohort, 256 * 1024)
     if hashlib.sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Unapproved cohort")
@@ -77,24 +83,22 @@ def run(args):
             bundle = build_bundle(
                 job.repo, job.revision, manifest_path=prepared.manifest
             )
-            (source,) = bundle.documents
-            if source.path != "README.md" or source.repo != job.repo.name:
-                raise StateError("Expected one README")
+            sources = {source.path: source for source in bundle.documents}
+            if (
+                len(sources) != len(bundle.documents)
+                or set(sources) != set(pins)
+                or any(source.repo != job.repo.name for source in bundle.documents)
+            ):
+                raise StateError("Unexpected nightly selection")
             store = ForwardStore(
-                args.map_path,
-                job,
-                args.notebook,
-                args.file_id,
-                planning=args.mode == "plan",
+                args.map_path, job, args.notebook, pins, planning=args.mode == "plan"
             )
-            # Transactional save also reads its own pending intent. Reject
-            # pre-existing intent here; publish repeats the guard under lock.
-            entry = store.read().data["notebooks"][job.repo.name][KEY]["README.md"]
-            if entry["pending"] is not None:
+            entries = store.read().data["notebooks"][job.repo.name][KEY]
+            if any(entry["pending"] is not None for entry in entries.values()):
                 raise StateError("Pending reconciliation required")
             config = load_config(args.provider, live=True)
-            destination = config.destinations[document_key(source)]
-            if len(config.destinations) != 1 or destination.document_id != args.file_id:
+            expected = {document_key(sources[path]): fid for path, fid in pins.items()}
+            if {k: v.document_id for k, v in config.destinations.items()} != expected:
                 raise StateError("Unexpected destination")
             factory = None
             if args.mode == "publish":
@@ -113,7 +117,11 @@ def run(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    return _main(argv, __doc__, run, pair=False)
+
+
+def _main(argv, description, runner, *, pair):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
     parser.add_argument("mode", choices=("plan", "publish"))
     parser.add_argument("cohort", type=Path)
     parser.add_argument("sha256")
@@ -121,14 +129,20 @@ def main(argv=None):
     parser.add_argument("receipts", type=Path)
     parser.add_argument("notebook")
     parser.add_argument("file_id")
+    if pair:
+        parser.add_argument("product_map_id")
     parser.add_argument("provider", type=Path)
     parser.add_argument("evidence")
     args = parser.parse_args(argv)
     try:
-        result = run(args)
+        result = runner(args)
     except Exception as exc:
         # Never expose provider inputs or Git output to scheduler logs.
-        print("Nightly README failed:", type(exc).__name__, file=sys.stderr)
+        print(
+            "Nightly pair failed:" if pair else "Nightly README failed:",
+            type(exc).__name__,
+            file=sys.stderr,
+        )
         return 1
     print(json.dumps(result, sort_keys=True))
     return result["exit_code"]
