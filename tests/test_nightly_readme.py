@@ -339,3 +339,60 @@ def test_pair_pending_stops_replay(pair_job, index):
     assert nightly_pair.main(args) == 1
     assert nightly_pair.main(args) == 1
     assert calls == ["file_1", "file_2"][: index + 1]
+
+
+def test_pending_sibling_at_lock(pair_job, monkeypatch):
+    args, first, second, calls, root, _ = pair_job
+    path = Path(args[3])
+    original = nightly.ForwardStore.transaction
+
+    def race(store):
+        data = yaml.safe_load(path.read_text())
+        entry = data["notebooks"][root.name][nightly.KEY]["docs/product_map.md"]
+        current = entry["verified"]
+        entry["pending"] = dict(
+            operation_id="a" * 32,
+            base_sha256=current["sha256"],
+            base_etag=current["etag"],
+            source=dict(current["source"]),
+            target_sha256="b" * 64,
+        )
+        if not getattr(store, "injected", False):
+            store.injected = True
+            path.write_text(yaml.safe_dump(data))
+        return original(store)
+
+    monkeypatch.setattr(nightly.ForwardStore, "transaction", race)
+    assert nightly_pair.main(args) == 1
+    assert calls == ["file_1"] and first.writes == second.writes == 1
+
+
+def test_unchanged_sibling_recovery(pair_job, capsys):
+    from notebooklm_mcp.doc_refresh.publication_batch import Job
+
+    args, first, second, calls, root, config = pair_job
+    git(root, "checkout", "HEAD~3", "--", "README.md")
+    git(root, "commit", "-qm", "restore original README bytes")
+    second.lose_response = True
+    assert nightly_pair.main(args) == 1
+    batch = json.loads(capsys.readouterr().out)
+    assert [i["status"] for i in batch["items"]] == ["success", "failed"]
+    assert batch["items"][0]["action"] == "unchanged"
+    store = MapStore(Path(args[3]))
+    prior = store.read()
+    entries = prior.data["notebooks"][root.name][nightly.KEY]
+    assert entries["docs/product_map.md"]["pending"] and first.writes == 1
+    result = nightly.execute(
+        "reconcile",
+        [Job(root, git(root, "rev-parse", "HEAD"))],
+        store,
+        Path(args[4]),
+        manifest_path=Path(json.loads(Path(args[1]).read_text())["manifest"]["path"]),
+        config=config,
+        transport_factory=nightly.transport_factory(),
+    )
+    assert (
+        result["error"] == "individual_preflight_failed"
+        and prior.raw == store.read().raw
+    )
+    assert calls == ["file_1", "file_2"]

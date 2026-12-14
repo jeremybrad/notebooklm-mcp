@@ -1,5 +1,6 @@
 """Run one explicitly pinned README job. No installation or enrollment."""
 
+from contextlib import contextmanager
 import argparse
 import hashlib
 import json
@@ -25,6 +26,15 @@ class ForwardStore(MapStore):
         self.job = job
         self.notebook = notebook
         self.pins = pins
+
+    @contextmanager
+    def transaction(self):
+        with super().transaction() as transaction:
+            # Before any intent of our own, check all siblings under the lock.
+            entries = self.read().data["notebooks"][self.job.repo.name][KEY]
+            if any(entry["pending"] is not None for entry in entries.values()):
+                raise StateError("Pending reconciliation required")
+            yield transaction
 
     def read(self):
         snapshot = super().read()
