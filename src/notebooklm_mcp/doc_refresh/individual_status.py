@@ -128,6 +128,47 @@ def reduce_status(selected, notebooks, receipts, *, now, stale_after_seconds=Non
             'older_artifact_state': 'unknown', 'items': rows}
 
 
+def compare_bodies(result, captures):
+    """Compare operator-supplied source exports without changing recorded evidence."""
+    from .individual_publication import MAX_CONTENT_BYTES
+    from .publication_cohort import _read
+    from .publication_state import _label
+
+    rows = {(row['repo'], row['path']): row for row in result['items']}
+    seen = set()
+    for repo, path, notebook, file_id, source, observed_at, filename in captures:
+        key = (repo, path)
+        row = rows.get(key)
+        _label(source)
+        if (key in seen or not row or not row['target']
+                or row['notebook_id'] != notebook or row['file_id'] != file_id
+                or row['source_id'] not in (None, source)
+                or _time(observed_at) > _time(result['evaluated_at'])):
+            raise ValueError('Ambiguous source, identity mismatch or future observation')
+        seen.add(key)
+        raw = _read(Path(filename), MAX_CONTENT_BYTES)
+        if not raw.decode('utf-8').strip():
+            raise ValueError('Empty source export')
+        body_hash = digest(raw)
+        row['captured_at'] = observed_at
+        row['captured_source_id'] = source
+        row['captured_sha256'] = body_hash
+        if not row['source_id']:
+            outcome = 'source_unbound'
+        elif body_hash != row['target']['sha256']:
+            outcome = 'body_differs'
+        elif row['pending'] or row['publication'] != 'recorded_verified':
+            outcome = 'publication_unconfirmed'
+        else:
+            outcome = 'exact_match'
+        row['body_comparison'] = outcome
+        if outcome != 'exact_match':
+            row['problems'].append('capture_' + outcome)
+            result['aggregate'] = 'attention'
+            if not row['pending']:
+                row['next_action'] = 'Check source identity, export formatting and publication before refreshing.'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', nargs=2, action='append', required=True, metavar=('PATH', 'FULL_COMMIT'))
@@ -136,6 +177,8 @@ def main(argv=None):
     parser.add_argument('--receipts', type=Path, required=True)
     parser.add_argument('--now', required=True, help='Explicit aware evaluation timestamp')
     parser.add_argument('--stale-after-seconds', type=int)
+    parser.add_argument('--compare-body', nargs=7, action='append', default=[],
+                        metavar=('REPO', 'PATH', 'NOTEBOOK', 'FILE', 'SOURCE', 'AT', 'EXPORT'))
     args = parser.parse_args(argv)
     try:
         if (len({str(Path(p).resolve()) for p, _ in args.repo}) != len(args.repo)
@@ -170,7 +213,9 @@ def main(argv=None):
             raise ValueError('Missing map')
         result = reduce_status(selected, snapshot.data['notebooks'], receipts,
                                now=args.now, stale_after_seconds=args.stale_after_seconds)
-    except (OSError, ValueError, KeyError, TypeError):
+        if args.compare_body:
+            compare_bodies(result, args.compare_body)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         print('Invalid or unavailable local status inputs', file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2))
