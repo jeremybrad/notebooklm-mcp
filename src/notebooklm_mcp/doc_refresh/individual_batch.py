@@ -76,8 +76,8 @@ def execute(mode, jobs, store, receipt_dir, *, manifest_path, transport_factory=
                     raise StateError('Recovery requires an original pending intent')
                 documents = artifact.documents
                 if only_path is not None:
-                    # Siblings are neither judged nor contacted. The pending record
-                    # itself pins the commit, blob, manifest and bytes checked below.
+                    # Sibling provenance is not judged and siblings are not contacted.
+                    # The pending record pins the commit, blob, manifest and bytes below.
                     if not bound.get(only_path, {}).get('pending'):
                         raise StateError('Named original has no pending intent')
                     documents = [s for s in documents if s.path == only_path]

@@ -139,6 +139,19 @@ def test_sibling_published_in_the_same_run_is_not_a_recovery_target(pair_job, ca
     assert not calls and store.read().raw == before
 
 
+def test_sibling_bound_after_the_original_selection_still_refuses(interrupted):
+    """Naming one original does not relax the selection completeness check."""
+    _, _, _, calls, root, _, store, recover, _ = interrupted
+    data = store.read().data
+    documents = data["notebooks"][root.name][nightly.KEY]
+    documents["docs/bound_later.md"] = dict(deepcopy(documents[README]), file_id="file_3")
+    store.path.write_text(yaml.safe_dump(data, sort_keys=False))
+    before = store.read().raw
+    result = recover()
+    assert result["error"] == "individual_preflight_failed" and result["exit_code"] == 1
+    assert not calls and store.read().raw == before
+
+
 def test_other_pending_original_stays_pending(interrupted):
     args, _, _, calls, root, _, store, recover, entries = interrupted
     data = store.read().data
