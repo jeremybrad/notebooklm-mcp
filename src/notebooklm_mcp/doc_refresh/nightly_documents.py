@@ -9,9 +9,9 @@ from .nightly_readme import _run
 from .publication_state import _label
 
 
-def run(args):
+def pinned_originals(original):
     pins = {}
-    for path, file_id in args.original:
+    for path, file_id in original:
         _path(path)
         _label(file_id)
         relative = PurePosixPath(path)
@@ -21,7 +21,11 @@ def run(args):
         pins[path] = file_id
     if not pins:
         raise ValueError("Explicit pins required")
-    return _run(args, pins)
+    return pins
+
+
+def run(args):
+    return _run(args, pinned_originals(args.original))
 
 
 def main(argv=None):

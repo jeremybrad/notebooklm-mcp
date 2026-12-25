@@ -48,3 +48,35 @@ freshness. Formatting changes, including newline conversion, can cause `body_dif
 Inspect before acting. A Git match without confirmed publication yields
 `publication_unconfirmed`. No comparison clears existing problems. Inspect the JSON
 aggregate and per-item problems even when the command exits successfully.
+
+## Run several independent sets
+
+Use `nightly_sets` with one common mode and a repeated `--set` in execution
+order. Prefix each original with its exact repository directory name.
+The following is a plan template for two **one-file** fixtures. Supply every
+pin for each real set. Never truncate an existing set to match the example.
+
+```sh
+"$PYTHON" -m notebooklm_mcp.doc_refresh.nightly_sets plan \
+  --set "$REPO_A" "$COHORT_A" "$SHA_A" "$MAP_A" "$RECEIPTS_A" "$BOOK_A" "$PROVIDER_A" "$PROOF_A" \
+  --original "$REPO_A" README.md "$FILE_A" \
+  --set "$REPO_B" "$COHORT_B" "$SHA_B" "$MAP_B" "$RECEIPTS_B" "$BOOK_B" "$PROVIDER_B" "$PROOF_B" \
+  --original "$REPO_B" README.md "$FILE_B"
+```
+
+Keep separate absolute paths for each cohort, map, receipt directory and
+provider. Use distinct notebooks and Drive IDs. Review the complete command
+before use. Duplicate declarations, unassigned pins and empty sets stop the
+whole command before execution. Each repository then checks its own cohort,
+main tip, manifest, bindings and pending writes when its turn arrives. A bad
+digest, missing configuration or failed write fails that set and the next
+set still runs. No automatic retries or rollback.
+
+Read stdout as one flushed JSON line per completed set, labeled by `repo`.
+A returned batch includes its own run ID and receipt. An exception can leave
+only a failure line with the exception class. Inspect that set's state and
+follow the recovery instructions above. Require every expected repository
+exactly once, successful receipts and exit zero. A partial stream can mean
+work is ongoing or interrupted. Never infer success from the last line alone.
+Plan still fetches Git and writes local receipts. This command installs no
+jobs. Keep existing jobs and monitors unchanged until separately approved.

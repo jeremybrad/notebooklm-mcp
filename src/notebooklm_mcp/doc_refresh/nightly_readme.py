@@ -64,11 +64,13 @@ def run(args):
     return _run(args, {"README.md": args.file_id})
 
 
-def _run(args, pins):
+def _run(args, pins, *, expected_repo=None):
     raw = cohort._read(args.cohort, 256 * 1024)
     if hashlib.sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Unapproved cohort")
     (repo,) = json.loads(raw, object_pairs_hook=cohort._pairs)["repositories"]
+    if expected_repo is not None and repo["name"] != expected_repo:
+        raise StateError("Unexpected repository")
     if repo["branch"] != "refs/heads/main" or not valid_conditional_evidence(
         args.evidence
     ):
