@@ -36,17 +36,16 @@ fi
 
 mkdir -p "$TARGET_DIR" "$LOG_DIR"
 
-TMP_PLIST="$(mktemp)"
+# Write the whole file first, then give it its real name in one step. ln fails if anything
+# has taken that name, so a failed or concurrent install never leaves a partial job file.
+TMP_PLIST="$(mktemp "$TARGET_DIR/.$LABEL.XXXXXX")"
 trap 'rm -f "$TMP_PLIST"' EXIT
 sed \
   -e "s|__HOME__|$HOME|g" \
   -e "s|__REPO_ROOT__|$REPO_ROOT|g" \
   "$SOURCE_PLIST" > "$TMP_PLIST"
-
-# noclobber creates the file only if it still does not exist.
-if ! (set -o noclobber && cat "$TMP_PLIST" > "$TARGET_PLIST") 2>/dev/null; then
+ln -n "$TMP_PLIST" "$TARGET_PLIST" 2>/dev/null ||
   refuse "$TARGET_PLIST could not be created as a new file."
-fi
 
 launchctl load "$TARGET_PLIST"
 

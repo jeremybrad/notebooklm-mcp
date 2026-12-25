@@ -21,17 +21,21 @@ ROOT = Path(__file__).resolve().parents[1]
 LABEL = "com.notebooklm-mcp.refresh"
 MODULE = "notebooklm_mcp.doc_refresh.publication_cli"
 PUBLISHER = ["/usr/bin/python3", "-m", MODULE, "publish"]
-RETIRED = ["/bin/zsh", "-lc", "/x/uv run notebooklm-sync --all --apply --changed-only"]
+COMMAND = "/x/bin/uv run notebooklm-sync --all --apply --changed-only"
+RETIRED = ["/bin/zsh", "-lc", COMMAND]
 INSTALL, UNINSTALL = "install_refresh_schedule.sh", "uninstall_refresh_schedule.sh"
 BOTH = pytest.mark.parametrize("script", [INSTALL, UNINSTALL])
 NOT_LOADED = 113
-TOOLS = ("cat", "dirname", "id", "mkdir", "mktemp", "plutil", "rm", "sed")
+TOOLS = ("dirname", "id", "ln", "mkdir", "mktemp", "plutil", "rm", "sed")
 
 STUB = """#!/bin/sh
 echo "$@" >> "{root}/calls"
 if [ "$1" = print ]; then
   [ -f "{root}/loaded" ] && /bin/cat "{root}/loaded"
   exit "$(/bin/cat "{root}/print_status")"
+fi
+if [ "$1" = unload ] && [ ! -f "{root}/unload_fails" ]; then
+  echo 113 > "{root}/print_status"
 fi
 """
 
@@ -47,20 +51,23 @@ class Host:
         stub = self.bin / "launchctl"
         stub.write_text(STUB.format(root=root))
         stub.chmod(0o755)
+        (self.bin / "sleep").symlink_to("/usr/bin/true")
         self.loaded(None)
 
-    def loaded(self, arguments, status=0):
+    def loaded(self, arguments, status=0, path=None):
         (self.root / "print_status").write_text(
             str(NOT_LOADED if arguments is None else status)
         )
         if arguments is not None:
             body = "\n".join(f"\t\t{a}" for a in arguments)
             (self.root / "loaded").write_text(
-                f"{LABEL} = {{\n\targuments = {{\n{body}\n\t}}\n}}\n"
+                f"gui/501/{LABEL} = {{\n\tactive count = 0\n"
+                f"\tpath = {path or self.plist}\n\ttype = LaunchAgent\n\n"
+                f"\targuments = {{\n{body}\n\t}}\n\n\trun interval = 0\n}}\n"
             )
 
-    def write(self, arguments, fmt=plistlib.FMT_XML):
-        document = {"Label": LABEL, "ProgramArguments": arguments}
+    def write(self, arguments, fmt=plistlib.FMT_XML, **extra):
+        document = {"Label": LABEL, "ProgramArguments": arguments, **extra}
         self.plist.write_bytes(plistlib.dumps(document, fmt=fmt))
 
     def run(self, script):
@@ -90,11 +97,12 @@ def host(tmp_path):
     return Host(tmp_path)
 
 
-def _xml(argument, extra=""):
+def _xml(*arguments, extra=""):
+    strings = "".join(f"<string>{a}</string>" for a in arguments)
     return (
         '<?xml version="1.0" encoding="{enc}"?>\n<plist version="1.0">'
-        f"{extra}<dict><key>ProgramArguments</key><array><string>-m</string>"
-        f"<string>{argument}</string></array></dict></plist>"
+        f"{extra}<dict><key>Label</key><string>{LABEL}</string>"
+        f"<key>ProgramArguments</key><array>{strings}</array></dict></plist>"
     )
 
 
@@ -113,10 +121,14 @@ def test_refuses_a_publisher_plist(host, script, fmt):
 
 @BOTH
 def test_refuses_encoded_publisher_plists(host, script):
-    escaped = _xml(MODULE.replace(".", "&#46;")).format(enc="UTF-8")
+    escaped = _xml("-m", MODULE.replace(".", "&#46;")).format(enc="UTF-8")
     host.plist.write_text(escaped)
     host.assert_refused(script)
-    host.plist.write_bytes(_xml(MODULE).format(enc="UTF-16").encode("utf-16"))
+    host.plist.write_bytes(_xml("-m", MODULE).format(enc="UTF-16").encode("utf-16"))
+    host.assert_refused(script)
+    # A non-ASCII string is stored as UTF-16 in a binary plist.
+    host.write(["/bin/zsh", "-lc", f"python -m {MODULE} \u00e9"], plistlib.FMT_BINARY)
+    assert MODULE.encode("utf-16-be") in host.plist.read_bytes()
     host.assert_refused(script)
 
 
@@ -128,12 +140,13 @@ def test_refuses_a_malformed_plist(host, script):
 
 @BOTH
 def test_refuses_an_unreadable_plist(host, script):
-    host.write(PUBLISHER)
+    # The content is the retired job, so only the failed read can cause the refusal.
+    host.write(RETIRED)
     host.plist.chmod(0)
     result = host.run(script)
     host.plist.chmod(0o600)
     assert result.returncode == 1 and "PUBLISHER.md" in result.stderr
-    assert plistlib.loads(host.plist.read_bytes())["ProgramArguments"] == PUBLISHER
+    assert plistlib.loads(host.plist.read_bytes())["ProgramArguments"] == RETIRED
     assert host.changes() == []
 
 
@@ -142,11 +155,15 @@ def test_refuses_an_unreadable_plist(host, script):
 def test_refuses_a_symlink(host, script, dangling):
     target = host.root / "elsewhere.plist"
     if not dangling:
-        target.write_bytes(plistlib.dumps({"ProgramArguments": RETIRED}))
+        target.write_bytes(
+            plistlib.dumps({"Label": LABEL, "ProgramArguments": RETIRED})
+        )
+    before = None if dangling else target.read_bytes()
     host.plist.symlink_to(target)
     result = host.run(script)
     assert result.returncode == 1 and "PUBLISHER.md" in result.stderr
-    assert host.plist.is_symlink() and target.exists() is not dangling
+    assert host.plist.is_symlink() and host.plist.readlink() == target
+    assert (target.read_bytes() if target.exists() else None) == before
     assert host.changes() == []
 
 
@@ -190,15 +207,71 @@ def test_uninstall_removes_what_install_wrote(host, is_loaded):
     result = host.run(UNINSTALL)
     assert result.returncode == 0, result.stderr
     assert not host.plist.exists()
-    assert host.changes()[-1] == f"unload {host.plist}"
+    unload = [f"unload {host.plist}"] if is_loaded else []
+    assert host.changes() == [f"load {host.plist}", *unload]
 
 
 def test_uninstall_ignores_the_publisher_name_in_a_comment(host):
     comment = f"<!-- replaced by {MODULE} -->"
-    host.plist.write_text(_xml(RETIRED[-1], extra=comment).format(enc="UTF-8"))
+    host.plist.write_text(_xml(*RETIRED, extra=comment).format(enc="UTF-8"))
     result = host.run(UNINSTALL)
     assert result.returncode == 0, result.stderr
     assert not host.plist.exists()
+
+
+@pytest.mark.parametrize(
+    "arguments, extra",
+    [
+        (["/bin/zsh", "-lc", f"exec /opt/publisher/run # was {COMMAND}"], {}),
+        (["/bin/zsh", "-lc", f"{COMMAND} && /opt/publisher/run"], {}),
+        (["/bin/zsh", "-lc", f"/opt/publisher/run\n{COMMAND}"], {}),
+        (["/opt/publisher/run", "-lc", COMMAND], {}),
+        ([*RETIRED, "extra"], {}),
+        (RETIRED, {"Program": "/opt/publisher/run"}),
+        (RETIRED, {"Label": "com.example.other"}),
+    ],
+)
+def test_uninstall_refuses_a_job_that_only_resembles_the_retired_one(
+    host, arguments, extra
+):
+    host.write(arguments, **extra)
+    host.assert_refused(UNINSTALL)
+
+
+@pytest.mark.parametrize(
+    "arguments, path",
+    [
+        (["/bin/zsh", "-lc", f"exec /opt/publisher/run # was {COMMAND}"], None),
+        ([*RETIRED, "extra"], None),
+        (RETIRED, "/somewhere/else.plist"),
+    ],
+)
+def test_uninstall_refuses_a_loaded_job_that_differs_from_its_plist(
+    host, arguments, path
+):
+    host.write(RETIRED)
+    host.loaded(arguments, path=path)
+    host.assert_refused(UNINSTALL)
+
+
+def test_uninstall_keeps_the_plist_when_unloading_fails(host):
+    host.write(RETIRED)
+    host.loaded(RETIRED)
+    (host.root / "unload_fails").touch()
+    result = host.run(UNINSTALL)
+    assert result.returncode == 1 and "still loaded" in result.stderr
+    assert "Removed" not in result.stdout
+    assert plistlib.loads(host.plist.read_bytes())["ProgramArguments"] == RETIRED
+
+
+@pytest.mark.parametrize("tool", ["sed", "ln"])
+def test_a_failed_install_leaves_nothing_behind(host, tool):
+    (host.bin / tool).unlink()
+    (host.bin / tool).write_text("#!/bin/sh\necho '<plist><dict>'\nexit 1\n")
+    (host.bin / tool).chmod(0o755)
+    assert host.run(INSTALL).returncode != 0
+    assert list(host.plist.parent.iterdir()) == []
+    assert host.changes() == []
 
 
 def test_uninstall_without_a_job_changes_nothing(host):

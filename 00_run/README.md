@@ -6,7 +6,8 @@ Helpers for the retired `notebooklm-sync` schedule live here.
 [documentation publisher](../docs/doc_refresh/PUBLISHER.md).** They act on the same
 launchd job, `com.notebooklm-mcp.refresh`. As a safeguard, installing refuses if any job
 with that name exists or its state cannot be checked. Uninstalling removes only a job that
-it can identify as the retired schedule, on disk and, when loaded, in launchd.
+exactly matches what the installer writes, on disk and, when loaded, in launchd. It keeps
+the file if launchd does not confirm that the job is gone.
 
 ## Current Scripts
 

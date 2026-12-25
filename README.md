@@ -406,7 +406,7 @@ notebooklm-sync --repo C012_round-table --tier3 --audio --focus "Explain the arc
 > runs the documentation publisher.** Both act on the same job,
 > `com.notebooklm-mcp.refresh`, that now runs the publisher at 02:00. As a safeguard,
 > installing refuses if any job with that name exists, and uninstalling removes only a job
-> that it can identify as the retired `notebooklm-sync` schedule.
+> that exactly matches the retired `notebooklm-sync` schedule.
 
 The nightly job is described in the
 [publisher guide](docs/doc_refresh/PUBLISHER.md#rollout-and-ongoing-maintenance).
