@@ -42,9 +42,13 @@ class _BoundTransport:
         return self.transport.write(file_id, content, etag)
 
 
-def execute(mode, jobs, store, receipt_dir, *, manifest_path, transport_factory=None, config=None):
+def execute(mode, jobs, store, receipt_dir, *, manifest_path, transport_factory=None, config=None,
+            only_path=None):
+    """Run one batch. only_path narrows reconcile to a single named pending original."""
     if mode not in {'plan', 'status', 'publish', 'reconcile'} or manifest_path is None:
         raise StateError('Explicit individual mode and manifest required')
+    if only_path is not None and (mode != 'reconcile' or len(jobs) != 1):
+        raise StateError('One original requires reconcile and one repository')
     # Match build_bundle's lexical normalization before deriving any identity.
     jobs = [Job(Path(os.path.abspath(j.repo)), j.revision) for j in jobs]
     if (not jobs or len({str(j.repo) for j in jobs}) != len(jobs)
@@ -70,7 +74,14 @@ def execute(mode, jobs, store, receipt_dir, *, manifest_path, transport_factory=
                     raise StateError('Previously bound original missing from inspected selection')
                 if mode == 'reconcile' and not any(e['pending'] for e in bound.values()):
                     raise StateError('Recovery requires an original pending intent')
-                for source in artifact.documents:
+                documents = artifact.documents
+                if only_path is not None:
+                    # Siblings are neither judged nor contacted. The pending record
+                    # itself pins the commit, blob, manifest and bytes checked below.
+                    if not bound.get(only_path, {}).get('pending'):
+                        raise StateError('Named original has no pending intent')
+                    documents = [s for s in documents if s.path == only_path]
+                for source in documents:
                     key = state.document_key(source)
                     raw, provenance = state._target(source, artifact.receipt)
                     entry = snapshot.data['notebooks'].get(source.repo, {}).get(state.KEY, {}).get(source.path)

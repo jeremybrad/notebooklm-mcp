@@ -190,6 +190,8 @@ explicit `--repo`/`--manifest`, not cohort scheduling or native Docs snapshots.
 `reconcile` requires the original pinned commit, manifest, bytes and blob from the
 pending operation. It reads the remote file, promotes an exact target or clears an
 exact unchanged base; it never replays a write or adopts an unrelated edit.
+When unchanged siblings make the whole selection ambiguous, use
+[`--only-path`](PARTIAL_RECOVERY.md#recover-one-named-original) for the pending original.
 A receipt persistence error remains failure even if cloud work completed. Abrupt
 process death may leave pending map state without a terminal receipt.
 

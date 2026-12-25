@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Live modes only: explicit nonsecret OAuth/Keychain configuration")
     parser.add_argument("--individual", action="store_true", help="Opt-in original Markdown sources; explicit --repo and --manifest only")
     parser.add_argument("--conditional-write-evidence", help="Individual publish only: reference to separately reviewed live negative-precondition proof")
+    parser.add_argument("--only-path", metavar="REPO_PATH",
+                        help="Individual reconcile only: recover this one pending original and leave the others alone")
     args = parser.parse_args(argv)
     if args.individual and (args.cohort or args.snapshots or not args.manifest):
         parser.error("Individual mode requires explicit --repo/--manifest and no cohort/snapshots")
@@ -60,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Conditional evidence is only for individual publish")
     if args.individual and args.mode == "publish" and not args.conditional_write_evidence:
         parser.error("Individual publish requires separately reviewed conditional-write evidence")
+    if args.only_path is not None and (not args.individual or args.mode != "reconcile" or len(args.repo) != 1):
+        parser.error("--only-path requires individual reconcile with exactly one --repo")
     if args.fetch and (not args.cohort or args.mode not in {"plan", "publish"}):
         parser.error("--fetch requires cohort plan or publish")
     if args.cohort and args.manifest:
@@ -105,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
                 conditional_write_evidence=args.conditional_write_evidence) if config else None
             result = execute_individual(args.mode, [Job(Path(path), revision) for path, revision in args.repo],
                 MapStore(args.map_path), args.receipts, manifest_path=args.manifest,
-                transport_factory=factory, config=config)
+                transport_factory=factory, config=config, only_path=args.only_path)
         else:
             factory = transport_factory(config) if config is not None else None
             result = execute(args.mode, [Job(Path(path), revision) for path, revision in args.repo],

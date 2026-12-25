@@ -30,6 +30,42 @@ a batch identity for previously published changed siblings, enroll destinations,
 activate schedules, access credentials or retry writes. Those broader cases need
 explicit original-run evidence and remain outside the supported narrow recovery.
 
+## Recover one named original
+
+Use this when one write in a set was interrupted and whole-selection reconciliation
+refuses because unchanged siblings keep provenance from an older commit. A nightly
+set reaches that state in normal use. Naming the original removes the question that
+makes the whole selection ambiguous: its own pending record pins the commit, blob,
+manifest and bytes.
+
+```sh
+PYTHONPATH=/absolute/reviewed/checkout/src python -m notebooklm_mcp.doc_refresh.publication_cli reconcile \
+  --individual --only-path docs/example.md \
+  --repo /absolute/canonical/repo ORIGINAL_FULL_COMMIT_SHA \
+  --manifest /explicit/original/sources.yaml \
+  --map /explicit/existing/notebook-map.yaml \
+  --receipts /explicit/existing/receipt-directory \
+  --credentials-config /explicit/provider.json
+```
+
+1. Stop the scheduled writer first, and keep the map, manifest, receipt and commit.
+2. Take the path and `ORIGINAL_FULL_COMMIT_SHA` from that original's `pending` record
+   in the map (`pending.source.commit`), not from the current branch tip.
+3. Use the manifest exactly as it was for the interrupted run. A changed one refuses.
+4. Run the command. It reads that one Drive file and never uploads.
+5. Resume the schedule only after a `success` receipt and an empty `pending`.
+
+| Result | Meaning |
+| --- | --- |
+| `verified_target` | The interrupted write had landed. It is now recorded as verified. |
+| `verified_base` | The write never landed. The intent is cleared, and the next run publishes the change. |
+| Item `failed`, `individual_operation_failed` | The file matched neither version, or the read or the save did not complete. Check whether `pending` is still set, and inspect the file, before doing anything else. |
+| `individual_preflight_failed`, no items or an unattempted item | The path has no pending record, or the commit, manifest or destination differs. Drive was not contacted. |
+
+Siblings are neither checked nor changed, so the receipt lists one item and does not
+show that the rest of the set is current. If several originals are pending, name each
+in its own run. The option is refused outside individual `reconcile` and with more
+than one `--repo`. Tests use synthetic transports; this is not live proof.
 
 Destination access stays pinned to each preflight binding, including when the map
 changes during transport construction. A changed destination fails before the
