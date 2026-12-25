@@ -402,16 +402,12 @@ notebooklm-sync --repo C012_round-table --tier3 --audio --focus "Explain the arc
 
 ### Nightly Schedule (macOS launchd)
 
-> **Do not run `make install-schedule` or `make uninstall-schedule` on a machine that
-> runs the documentation publisher.** Both act on the same job,
-> `com.notebooklm-mcp.refresh`, that now runs the publisher at 02:00. As a safeguard,
-> installing refuses if any job with that name exists, and uninstalling removes only a job
-> that exactly matches the retired `notebooklm-sync` schedule.
+The nightly 02:00 job, `com.notebooklm-mcp.refresh`, runs the documentation publisher. See
+the [publisher guide](docs/doc_refresh/PUBLISHER.md#rollout-and-ongoing-maintenance).
 
-The nightly job is described in the
-[publisher guide](docs/doc_refresh/PUBLISHER.md#rollout-and-ongoing-maintenance).
-The two make targets belong to the earlier schedule (PRD-NR01), which was retired on
-September 28, 2026.
+`make install-schedule` and `make uninstall-schedule` belonged to the earlier
+`notebooklm-sync` schedule (PRD-NR01), which used the same job name. They are retired: both
+print a notice, exit with an error and change nothing.
 
 ## Authentication Lifecycle
 

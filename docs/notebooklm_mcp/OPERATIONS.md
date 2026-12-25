@@ -121,10 +121,8 @@ These steps describe the older pipeline for mapped repositories:
 ### Scheduled Doc Sync (Optional)
 
 The nightly 02:00 job now runs the [documentation publisher](../doc_refresh/PUBLISHER.md),
-not `notebooklm-sync`. Do not run `make install-schedule` or `make uninstall-schedule`
-where that publisher runs. They act on the same launchd job. As a
-safeguard, installing refuses if any job with that name exists, and uninstalling removes
-only a job that exactly matches the retired schedule.
+not `notebooklm-sync`. `make install-schedule` and `make uninstall-schedule` are retired:
+both print a notice, exit with an error and change nothing.
 
 ### Common Operations
 
