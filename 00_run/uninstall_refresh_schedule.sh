@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-TARGET_PLIST="$HOME/Library/LaunchAgents/com.notebooklm-mcp.refresh.plist"
-
-if [[ -f "$TARGET_PLIST" ]]; then
-  launchctl unload "$TARGET_PLIST" >/dev/null 2>&1 || true
-  rm -f "$TARGET_PLIST"
-  echo "Removed launchd job: $TARGET_PLIST"
-else
-  echo "No launchd job found at: $TARGET_PLIST"
-fi
+# Retired. This used to remove the notebooklm-sync schedule. The documentation publisher
+# now uses the same launchd label, so this only prints a notice.
+echo "Retired: this no longer removes a schedule. Nothing was changed." >&2
+echo "The nightly job com.notebooklm-mcp.refresh now runs the documentation publisher." >&2
+echo "See docs/doc_refresh/PUBLISHER.md." >&2
+exit 1

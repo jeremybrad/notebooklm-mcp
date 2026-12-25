@@ -194,8 +194,9 @@ Enrollment is deliberate: inspect exact source files, approve their Google
 account/Doc/notebook destinations, create and bind those destinations through the
 existing enrollment procedure, then run an observed publication and verify the
 NotebookLM source and citations. A file-selection rule alone is not an upload
-approval. The active first wave is C014's two inspected journal documents and
-C021's three publisher documents. C001 is held pending documentation corrections.
+approval. The first wave was C014's two journal documents and C021's three publisher
+documents. Since September 28, 2026 the cohort has covered five repositories: C001,
+C003, C010, C014 and C021. The installed `publication-cohort.json` is the authority.
 
 The installed `com.notebooklm-mcp.refresh` GUI LaunchAgent now invokes
 `python -m notebooklm_mcp.doc_refresh.publication_cli publish --cohort ... --fetch`

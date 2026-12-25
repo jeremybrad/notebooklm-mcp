@@ -85,9 +85,13 @@ notebooklm-mcp-auth
 # 5. Verify: "List my NotebookLM notebooks"
 ```
 
-### Doc Sync Workflow
+### Doc Sync Workflow (retired)
 
-Use the nightly doc sync pipeline to keep mapped repositories up to date:
+> **On a machine that runs the [documentation publisher](../doc_refresh/PUBLISHER.md), use
+> that instead.** Step 3 below runs the older `notebooklm-sync` writer. It adds notebook
+> sources, deletes the ones they replace, and keeps its own separate map and receipts.
+
+These steps describe the older pipeline for mapped repositories:
 
 1. Confirm your map exists at:
 
@@ -116,15 +120,9 @@ Use the nightly doc sync pipeline to keep mapped repositories up to date:
 
 ### Scheduled Doc Sync (Optional)
 
-```bash
-# Install nightly 2 AM run
-make install-schedule
-
-# Remove recurring run
-make uninstall-schedule
-```
-
-The scheduled job executes `notebooklm-sync --all --apply --changed-only`.
+The nightly 02:00 job now runs the [documentation publisher](../doc_refresh/PUBLISHER.md),
+not `notebooklm-sync`. `make install-schedule` and `make uninstall-schedule` are retired:
+both print a notice, exit with an error and change nothing.
 
 ### Common Operations
 

@@ -7,11 +7,14 @@ original by repository plus full relative Markdown path. Content gets no wrapper
 summary, time stamp or version bump. Provenance is separate in the existing map
 and operational receipts. Agent guidance inside a source is reference text.
 
-This source change does not install, enroll or schedule anything. The existing
-bundle map/configuration and 02:00 writer remain operationally unchanged. Per-source
-Drive/Notebook ingestion and conditional-write enforcement have not been tested
-on the live account. Full C010 coverage and untracked primer inputs remain outside
-this committed-document slice.
+This library does not install, enroll or schedule anything. The existing
+bundle map/configuration and 02:00 writer remain operationally unchanged. Both live
+questions were answered on October 2, 2026: Drive refused a stale write with HTTP 412,
+and three originals were imported and cited in NotebookLM. See the
+[same-file proof](../../20_receipts/2026-10-02_existing_synthetic_file_proof.md) and the
+[three-document pilot](../../20_receipts/2026-10-02_three_document_original_pilot.md).
+The nightly command is described in [Nightly documents](NIGHTLY_DOCUMENTS.md). Full C010
+coverage and untracked primer inputs remain outside this committed-document slice.
 
 ## Explicit offline plan
 
@@ -202,4 +205,4 @@ References: [Drive uploads](https://developers.google.com/workspace/drive/api/gu
 [v2 update](https://developers.google.com/workspace/drive/api/reference/rest/v2/files/update),
 [source behavior](https://support.google.com/gemininotebook/answer/16215270?hl=en).
 
-The v2 media-update method is PUT, as specified by [files.update](https://developers.google.com/workspace/drive/api/reference/rest/v2/files/update). The October 1 synthetic PATCH attempt returned HTTP 404; live conditional enforcement remains unqualified until a separately cleared same-file test.
+The v2 media-update method is PUT, as specified by [files.update](https://developers.google.com/workspace/drive/api/reference/rest/v2/files/update). The October 1 synthetic PATCH attempt returned HTTP 404. The October 2 same-file test then confirmed that a stale write is refused with HTTP 412.
