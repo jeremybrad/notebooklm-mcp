@@ -67,10 +67,11 @@ whether an upload landed and was later reverted.
 
 Sibling provenance is not compared, and sibling files are not read or changed. The
 whole map is still validated, and every bound original must exist in the selection at
-the original commit; an original bound later makes the command refuse. The receipt
-lists one item and does not show that the rest of the set is current. If several
-originals are pending, name each in its own run. The option is refused outside individual `reconcile` and with more
-than one `--repo`. Tests use synthetic transports; this is not live proof.
+the original commit; an original bound later makes the command refuse. A successful
+receipt lists one item and does not show that the rest of the set is current. If
+several originals are pending, name each in its own run. The option is refused outside
+individual `reconcile` and with more than one `--repo`. Tests use synthetic
+transports; this is not live proof.
 
 Destination access stays pinned to each preflight binding, including when the map
 changes during transport construction. A changed destination fails before the
