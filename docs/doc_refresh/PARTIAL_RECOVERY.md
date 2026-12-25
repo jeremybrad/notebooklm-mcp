@@ -33,10 +33,9 @@ explicit original-run evidence and remain outside the supported narrow recovery.
 ## Recover one named original
 
 Use this when one write in a set was interrupted and whole-selection reconciliation
-refuses because unchanged siblings keep provenance from an older commit. A nightly
-set reaches that state in normal use. Naming the original removes the question that
-makes the whole selection ambiguous: its own pending record pins the commit, blob,
-manifest and bytes.
+refuses because unchanged siblings keep provenance from an older commit.
+`--only-path` settles that one original against the exact commit, blob, manifest and
+bytes in its pending record.
 
 ```sh
 PYTHONPATH=/absolute/reviewed/checkout/src python -m notebooklm_mcp.doc_refresh.publication_cli reconcile \
@@ -49,29 +48,21 @@ PYTHONPATH=/absolute/reviewed/checkout/src python -m notebooklm_mcp.doc_refresh.
 ```
 
 1. Stop the scheduled writer first, and keep the map, manifest, receipt and commit.
-2. Take the path and `ORIGINAL_FULL_COMMIT_SHA` from that original's `pending` record
-   in the map (`pending.source.commit`), not from the current branch tip.
-3. Use the manifest exactly as it was for the interrupted run. A changed one refuses.
-4. Run the command. It reads that one Drive file and never uploads.
-5. Resume the schedule only after a `success` receipt and an empty `pending`.
+2. Find the original's entry in the map. Its key is the path. Its
+   `pending.source.commit` is `ORIGINAL_FULL_COMMIT_SHA`; do not use the branch tip.
+3. Use the manifest exactly as it was for the interrupted run.
+4. Run the command. It never uploads.
+5. Resume the schedule only after a `success` receipt and an empty `pending`. After
+   anything else, stop: check `pending` in the map and inspect the file first.
 
-| Result | Meaning |
-| --- | --- |
-| `verified_target` | The file now holds the interrupted target bytes. They are recorded as verified. |
-| `verified_base` | The file now holds the earlier base bytes. The intent is cleared, and the next run publishes whatever version it selects then. |
-| Item `failed`, `individual_operation_failed` | The file matched neither version, or the read or the save did not complete. Check whether `pending` is still set, and inspect the file, before doing anything else. |
-| `individual_preflight_failed`, no items or an unattempted item | The path has no pending record, or the commit, manifest or destination differs. Drive was not contacted. |
+`verified_target` means that the file held the interrupted bytes when it was read.
+`verified_base` means that it held the earlier verified bytes. Neither shows who
+wrote them.
 
-Both results describe the current content only. They do not show who wrote it, or
-whether an upload landed and was later reverted.
-
-Sibling provenance is not compared, and sibling files are not read or changed. The
-whole map is still validated, and every bound original must exist in the selection at
-the original commit; an original bound later makes the command refuse. A successful
-receipt lists one item and does not show that the rest of the set is current. If
-several originals are pending, name each in its own run. The option is refused outside
-individual `reconcile` and with more than one `--repo`. Tests use synthetic
-transports; this is not live proof.
+The other originals' Drive files are not read and their map entries do not change, so
+success says nothing about the rest of the set. Map validation and the selection
+completeness check still apply and can refuse. If several originals are pending, name
+each in its own run. Tests use synthetic transports; this is not live proof.
 
 Destination access stays pinned to each preflight binding, including when the map
 changes during transport construction. A changed destination fails before the
