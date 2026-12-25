@@ -9,18 +9,6 @@ The scripts here belonged to the retired `notebooklm-sync` schedule. Its launchd
 - `install_refresh_schedule.sh` and `uninstall_refresh_schedule.sh` print a notice, exit
   with an error and change nothing
 
-## Removing an old job by hand
-
-Look at what the job runs before you touch it:
-
-```bash
-launchctl print "gui/$(id -u)/com.notebooklm-mcp.refresh"
-```
-
-If its arguments name `publication_cli`, it is the publisher. Leave it alone. If they name
-`notebooklm-sync`, it is the retired job. Unload it with `launchctl bootout` and the same
-`gui/...` name, then delete its file from `~/Library/LaunchAgents`.
-
 ## Scheduled Command
 
 The retired schedule ran:
