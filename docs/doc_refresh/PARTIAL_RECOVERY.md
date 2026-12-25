@@ -30,6 +30,39 @@ a batch identity for previously published changed siblings, enroll destinations,
 activate schedules, access credentials or retry writes. Those broader cases need
 explicit original-run evidence and remain outside the supported narrow recovery.
 
+## Recover one named original
+
+Use this when one write in a set was interrupted and whole-selection reconciliation
+refuses because unchanged siblings keep provenance from an older commit.
+`--only-path` settles that one original against the exact commit, blob, manifest and
+bytes in its pending record.
+
+```sh
+PYTHONPATH=/absolute/reviewed/checkout/src python -m notebooklm_mcp.doc_refresh.publication_cli reconcile \
+  --individual --only-path docs/example.md \
+  --repo /absolute/canonical/repo ORIGINAL_FULL_COMMIT_SHA \
+  --manifest /explicit/original/sources.yaml \
+  --map /explicit/existing/notebook-map.yaml \
+  --receipts /explicit/existing/receipt-directory \
+  --credentials-config /explicit/provider.json
+```
+
+1. Stop the scheduled writer first, and keep the map, manifest, receipt and commit.
+2. Find the original's entry in the map. Its key is the path. Its
+   `pending.source.commit` is `ORIGINAL_FULL_COMMIT_SHA`; do not use the branch tip.
+3. Use the manifest exactly as it was for the interrupted run.
+4. Run the command. It never uploads.
+5. Resume the schedule only after a `success` receipt and an empty `pending`. After
+   anything else, stop: check `pending` in the map and inspect the file first.
+
+`verified_target` means that the file held the interrupted bytes when it was read.
+`verified_base` means that it held the earlier verified bytes. Neither shows who
+wrote them.
+
+The other originals' Drive files are not read and their map entries do not change, so
+success says nothing about the rest of the set. Map validation and the selection
+completeness check still apply and can refuse. If several originals are pending, name
+each in its own run. Tests use synthetic transports; this is not live proof.
 
 Destination access stays pinned to each preflight binding, including when the map
 changes during transport construction. A changed destination fails before the
