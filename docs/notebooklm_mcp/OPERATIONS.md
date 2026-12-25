@@ -116,15 +116,9 @@ Use the nightly doc sync pipeline to keep mapped repositories up to date:
 
 ### Scheduled Doc Sync (Optional)
 
-```bash
-# Install nightly 2 AM run
-make install-schedule
-
-# Remove recurring run
-make uninstall-schedule
-```
-
-The scheduled job executes `notebooklm-sync --all --apply --changed-only`.
+The nightly 02:00 job now runs the [documentation publisher](../doc_refresh/PUBLISHER.md),
+not `notebooklm-sync`. Do not run `make install-schedule` or `make uninstall-schedule`
+where that publisher runs. They act on the same launchd job and refuse when the publisher owns it.
 
 ### Common Operations
 

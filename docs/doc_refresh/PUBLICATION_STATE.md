@@ -8,8 +8,8 @@ Tests use explicit temporary maps and fictional Docs. Importing the library
 does not change a running job.
 
 The later [explicit publisher](PUBLISHER.md) supplies a separate HTTP adapter,
-batch layer and command interface around this library. The approved C014/C021
-cohort now uses that publisher through the installed 02:00 local job, following
+batch layer and command interface around this library. The approved cohort, five
+repositories today, uses that publisher through the installed 02:00 local job, following
 the [2026-09-28 UTC cutover](../../20_receipts/2026-09-27_wor189_nightly_cutover.md).
 Background publication passed; the first calendar-triggered result is tracked
 separately on WOR-189. Neither establishes indefinite credential validity or

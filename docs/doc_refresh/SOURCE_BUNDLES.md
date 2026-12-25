@@ -4,7 +4,7 @@
 `canonical_docs.yaml` selection rules. It does not publish to Drive or NotebookLM,
 read authentication, run models, modify notebook mappings, or activate scheduling.
 The [explicit publisher](PUBLISHER.md) consumes these bundles and publishes the
-approved C014/C021 cohort to stable native Google Docs. That installed workflow
+approved five-repository cohort to stable native Google Docs. That installed workflow
 is separate from this offline command; running the bundler grants no upload or
 activation authority.
 

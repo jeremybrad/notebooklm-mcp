@@ -107,19 +107,9 @@ notebooklm-sync --all --apply --force-artifacts
 
 ## Scheduled automation (macOS)
 
-```bash
-# Install recurring nightly schedule (local 2:00 AM)
-make install-schedule
-
-# Remove recurring schedule
-make uninstall-schedule
-```
-
-The installed launchd job runs:
-
-```bash
-notebooklm-sync --all --apply --changed-only
-```
+The nightly 02:00 job now runs the [documentation publisher](doc_refresh/PUBLISHER.md),
+not `notebooklm-sync`. Do not run `make install-schedule` or `make uninstall-schedule`
+where that publisher runs. They act on the same launchd job and refuse when the publisher owns it.
 
 ## Operations files
 

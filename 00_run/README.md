@@ -1,15 +1,20 @@
 # 00_run
 
-Operator-facing runtime helpers for the scheduled refresh pipeline live here.
+Helpers for the retired `notebooklm-sync` schedule live here.
+
+**Do not run them on a machine that runs the
+[documentation publisher](../docs/doc_refresh/PUBLISHER.md).** They act on the same
+launchd job, `com.notebooklm-mcp.refresh`. They refuse when the publisher owns that job,
+because installing would replace it and uninstalling would delete it.
 
 ## Current Scripts
 
-- `install_refresh_schedule.sh` installs the local `launchd` job used for nightly refreshes
+- `install_refresh_schedule.sh` installs the retired nightly `launchd` job and reloads it at once
 - `uninstall_refresh_schedule.sh` removes that `launchd` job
 
 ## Scheduled Command
 
-The installed schedule runs:
+The retired schedule ran:
 
 ```bash
 notebooklm-sync --all --apply --changed-only

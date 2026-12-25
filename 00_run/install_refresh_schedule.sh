@@ -8,6 +8,13 @@ TARGET_DIR="$HOME/Library/LaunchAgents"
 TARGET_PLIST="$TARGET_DIR/com.notebooklm-mcp.refresh.plist"
 LOG_DIR="$HOME/.config/notebooklm-mcp"
 
+# The publisher now owns this job. These helpers belong to the retired notebooklm-sync schedule.
+if [[ -f "$TARGET_PLIST" ]] && grep -aq "notebooklm_mcp.doc_refresh.publication_cli" "$TARGET_PLIST"; then
+  echo "Refusing: $TARGET_PLIST runs the documentation publisher, not this retired schedule." >&2
+  echo "See docs/doc_refresh/PUBLISHER.md. Nothing was changed." >&2
+  exit 1
+fi
+
 if [[ ! -f "$SOURCE_PLIST" ]]; then
   echo "Missing plist template: $SOURCE_PLIST" >&2
   exit 1

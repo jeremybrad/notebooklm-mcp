@@ -6,9 +6,11 @@ An MCP server for **NotebookLM** (notebooklm.google.com).
 
 The separate [documentation publisher](docs/doc_refresh/PUBLISHER.md) combines
 pinned repository bundles, guarded native Google Docs updates and publication
-receipts. Start with its offline plan. An explicit [OAuth/Keychain provider](docs/doc_refresh/GOOGLE_OAUTH.md)
-is implemented; live enrollment, host acceptance and nightly activation remain
-pending. The existing MCP cookie login is separate.
+receipts. Start with its offline plan. It uses an explicit
+[OAuth/Keychain provider](docs/doc_refresh/GOOGLE_OAUTH.md) and is scheduled
+nightly on Jeremy's Mac: five repository bundles at 02:00 since September 28, 2026, and
+since December 14 a set of [individual Markdown originals](docs/doc_refresh/NIGHTLY_DOCUMENTS.md)
+at 03:00. The existing MCP cookie login is separate.
 
 > **Note:** Tested with Pro/free tier accounts. May work with NotebookLM Enterprise accounts but has not been tested.
 
@@ -121,10 +123,11 @@ pipx uninstall notebooklm-mcp-server
 
 # Remove cached auth tokens (optional)
 rm -rf ~/.notebooklm-mcp
-
-# Remove sync config and receipts (optional)
-rm -rf ~/.config/notebooklm-mcp
 ```
+
+Do not delete `~/.config/notebooklm-mcp` on a machine that runs the
+[documentation publisher](docs/doc_refresh/PUBLISHER.md). That folder holds the live
+publication map, its settings and every receipt.
 
 Also remove from your AI tools:
 
@@ -399,34 +402,16 @@ notebooklm-sync --repo C012_round-table --tier3 --audio --focus "Explain the arc
 
 ### Nightly Schedule (macOS launchd)
 
-```bash
-# Install nightly 2 AM refresh schedule
-make install-schedule
+> **Do not run `make install-schedule` or `make uninstall-schedule` on a machine that
+> runs the documentation publisher.** Both act on the same job,
+> `com.notebooklm-mcp.refresh`, that now runs the publisher at 02:00. The scripts refuse
+> when they find the publisher there, because installing would replace it with the retired
+> `notebooklm-sync` writer and uninstalling would delete it.
 
-# Preview scheduled command behavior without applying changes
-notebooklm-sync --all
-
-# Remove the schedule
-make uninstall-schedule
-```
-
-### Scheduled Sync Operations (PRD-NR01)
-
-For recurring documentation refreshes, install the launchd job with `make install-schedule`.
-The generated job runs:
-
-```bash
-notebooklm-sync --all --apply --changed-only
-```
-
-It appends batch run output to:
-
-```bash
-~/.config/notebooklm-mcp/refresh.log
-```
-
-This is the supported baseline for unattended operation. Use `make uninstall-schedule` before archival
-or when transferring automation ownership to another machine.
+The nightly job is described in the
+[publisher guide](docs/doc_refresh/PUBLISHER.md#rollout-and-ongoing-maintenance).
+The two make targets belong to the earlier schedule (PRD-NR01), which was retired on
+September 28, 2026.
 
 ## Authentication Lifecycle
 
