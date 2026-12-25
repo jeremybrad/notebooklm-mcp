@@ -64,7 +64,7 @@ def run(args):
     return _run(args, {"README.md": args.file_id})
 
 
-def _run(args, pins):
+def _run(args, pins, *, expected_repo=None):
     raw = cohort._read(args.cohort, 256 * 1024)
     if hashlib.sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Unapproved cohort")
@@ -78,6 +78,8 @@ def _run(args, pins):
         frozen.write_bytes(raw)
         with cohort.prepare(frozen, fetch=True) as prepared:
             (job,) = prepared.jobs
+            if expected_repo is not None and job.repo.name != expected_repo:
+                raise StateError("Unexpected repository")
             # A concurrent fetch may have replaced the local tracking ref.
             tip = cohort._git(
                 job.repo,
