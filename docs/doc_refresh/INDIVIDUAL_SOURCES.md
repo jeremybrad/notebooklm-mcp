@@ -13,7 +13,7 @@ questions were answered on October 2, 2026: Drive refused a stale write with HTT
 and three originals were imported and cited in NotebookLM. See the
 [same-file proof](../../20_receipts/2026-10-02_existing_synthetic_file_proof.md) and the
 [three-document pilot](../../20_receipts/2026-10-02_three_document_original_pilot.md).
-Scheduled use is described in [Nightly documents](NIGHTLY_DOCUMENTS.md). Full C010
+The nightly command is described in [Nightly documents](NIGHTLY_DOCUMENTS.md). Full C010
 coverage and untracked primer inputs remain outside this committed-document slice.
 
 ## Explicit offline plan

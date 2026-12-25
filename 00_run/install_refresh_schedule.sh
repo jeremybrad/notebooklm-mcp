@@ -1,18 +1,32 @@
 #!/usr/bin/env bash
+# Retired: installs the old notebooklm-sync schedule. The documentation publisher
+# (docs/doc_refresh/PUBLISHER.md) now uses the same launchd label.
 set -euo pipefail
 
+LABEL="com.notebooklm-mcp.refresh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SOURCE_PLIST="$REPO_ROOT/30_config/com.notebooklm-mcp.refresh.plist"
+SOURCE_PLIST="$REPO_ROOT/30_config/$LABEL.plist"
 TARGET_DIR="$HOME/Library/LaunchAgents"
-TARGET_PLIST="$TARGET_DIR/com.notebooklm-mcp.refresh.plist"
+TARGET_PLIST="$TARGET_DIR/$LABEL.plist"
 LOG_DIR="$HOME/.config/notebooklm-mcp"
+NOT_LOADED=113 # launchctl print: "Could not find service"
 
-# The publisher now owns this job. These helpers belong to the retired notebooklm-sync schedule.
-if [[ -f "$TARGET_PLIST" ]] && grep -aq "notebooklm_mcp.doc_refresh.publication_cli" "$TARGET_PLIST"; then
-  echo "Refusing: $TARGET_PLIST runs the documentation publisher, not this retired schedule." >&2
-  echo "See docs/doc_refresh/PUBLISHER.md. Nothing was changed." >&2
+refuse() {
+  echo "Refusing: $1" >&2
+  echo "On a publisher machine this job is the documentation publisher. See docs/doc_refresh/PUBLISHER.md." >&2
+  echo "The installed job was not changed." >&2
   exit 1
+}
+
+# Never replace a job. Only a definite "not loaded" and no file at all may proceed.
+loaded=0
+launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || loaded=$?
+if [[ "$loaded" -ne "$NOT_LOADED" ]]; then
+  refuse "$LABEL is already loaded, or its state could not be checked."
+fi
+if [[ -e "$TARGET_PLIST" || -L "$TARGET_PLIST" ]]; then
+  refuse "$TARGET_PLIST already exists."
 fi
 
 if [[ ! -f "$SOURCE_PLIST" ]]; then
@@ -23,15 +37,17 @@ fi
 mkdir -p "$TARGET_DIR" "$LOG_DIR"
 
 TMP_PLIST="$(mktemp)"
+trap 'rm -f "$TMP_PLIST"' EXIT
 sed \
   -e "s|__HOME__|$HOME|g" \
   -e "s|__REPO_ROOT__|$REPO_ROOT|g" \
   "$SOURCE_PLIST" > "$TMP_PLIST"
 
-cp "$TMP_PLIST" "$TARGET_PLIST"
-rm -f "$TMP_PLIST"
+# noclobber creates the file only if it still does not exist.
+if ! (set -o noclobber && cat "$TMP_PLIST" > "$TARGET_PLIST") 2>/dev/null; then
+  refuse "$TARGET_PLIST could not be created as a new file."
+fi
 
-launchctl unload "$TARGET_PLIST" >/dev/null 2>&1 || true
 launchctl load "$TARGET_PLIST"
 
 echo "Installed launchd job: $TARGET_PLIST"

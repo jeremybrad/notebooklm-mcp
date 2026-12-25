@@ -7,10 +7,10 @@ An MCP server for **NotebookLM** (notebooklm.google.com).
 The separate [documentation publisher](docs/doc_refresh/PUBLISHER.md) combines
 pinned repository bundles, guarded native Google Docs updates and publication
 receipts. Start with its offline plan. It uses an explicit
-[OAuth/Keychain provider](docs/doc_refresh/GOOGLE_OAUTH.md) and is scheduled
-nightly on Jeremy's Mac: five repository bundles at 02:00 since September 28, 2026, and
-since December 14 a set of [individual Markdown originals](docs/doc_refresh/NIGHTLY_DOCUMENTS.md)
-at 03:00. The existing MCP cookie login is separate.
+[OAuth/Keychain provider](docs/doc_refresh/GOOGLE_OAUTH.md). A nightly job has published
+[five repository bundles](20_receipts/2026-09-28_wor183_five_repository_publication.md)
+since September 28, 2026. [Individual Markdown originals](docs/doc_refresh/NIGHTLY_DOCUMENTS.md)
+have their own command. The existing MCP cookie login is separate.
 
 > **Note:** Tested with Pro/free tier accounts. May work with NotebookLM Enterprise accounts but has not been tested.
 
@@ -127,7 +127,7 @@ rm -rf ~/.notebooklm-mcp
 
 Do not delete `~/.config/notebooklm-mcp` on a machine that runs the
 [documentation publisher](docs/doc_refresh/PUBLISHER.md). That folder holds the live
-publication map, its settings and every receipt.
+publication map, its settings and the nightly job's receipts.
 
 Also remove from your AI tools:
 
@@ -404,9 +404,9 @@ notebooklm-sync --repo C012_round-table --tier3 --audio --focus "Explain the arc
 
 > **Do not run `make install-schedule` or `make uninstall-schedule` on a machine that
 > runs the documentation publisher.** Both act on the same job,
-> `com.notebooklm-mcp.refresh`, that now runs the publisher at 02:00. The scripts refuse
-> when they find the publisher there, because installing would replace it with the retired
-> `notebooklm-sync` writer and uninstalling would delete it.
+> `com.notebooklm-mcp.refresh`, that now runs the publisher at 02:00. As a safeguard,
+> installing refuses if any job with that name exists, and uninstalling removes only a job
+> that it can identify as the retired `notebooklm-sync` schedule.
 
 The nightly job is described in the
 [publisher guide](docs/doc_refresh/PUBLISHER.md#rollout-and-ongoing-maintenance).

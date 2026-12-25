@@ -4,12 +4,13 @@ Helpers for the retired `notebooklm-sync` schedule live here.
 
 **Do not run them on a machine that runs the
 [documentation publisher](../docs/doc_refresh/PUBLISHER.md).** They act on the same
-launchd job, `com.notebooklm-mcp.refresh`. They refuse when the publisher owns that job,
-because installing would replace it and uninstalling would delete it.
+launchd job, `com.notebooklm-mcp.refresh`. As a safeguard, installing refuses if any job
+with that name exists or its state cannot be checked. Uninstalling removes only a job that
+it can identify as the retired schedule, on disk and, when loaded, in launchd.
 
 ## Current Scripts
 
-- `install_refresh_schedule.sh` installs the retired nightly `launchd` job and reloads it at once
+- `install_refresh_schedule.sh` installs and loads the retired nightly `launchd` job
 - `uninstall_refresh_schedule.sh` removes that `launchd` job
 
 ## Scheduled Command

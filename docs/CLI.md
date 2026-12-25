@@ -109,7 +109,9 @@ notebooklm-sync --all --apply --force-artifacts
 
 The nightly 02:00 job now runs the [documentation publisher](doc_refresh/PUBLISHER.md),
 not `notebooklm-sync`. Do not run `make install-schedule` or `make uninstall-schedule`
-where that publisher runs. They act on the same launchd job and refuse when the publisher owns it.
+where that publisher runs. They act on the same launchd job. As a
+safeguard, installing refuses if any job with that name exists, and uninstalling removes
+only a job that it can identify as the retired schedule.
 
 ## Operations files
 
