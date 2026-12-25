@@ -69,6 +69,8 @@ def _run(args, pins, *, expected_repo=None):
     if hashlib.sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Unapproved cohort")
     (repo,) = json.loads(raw, object_pairs_hook=cohort._pairs)["repositories"]
+    if expected_repo is not None and repo["name"] != expected_repo:
+        raise StateError("Unexpected repository")
     if repo["branch"] != "refs/heads/main" or not valid_conditional_evidence(
         args.evidence
     ):
@@ -78,8 +80,6 @@ def _run(args, pins, *, expected_repo=None):
         frozen.write_bytes(raw)
         with cohort.prepare(frozen, fetch=True) as prepared:
             (job,) = prepared.jobs
-            if expected_repo is not None and job.repo.name != expected_repo:
-                raise StateError("Unexpected repository")
             # A concurrent fetch may have replaced the local tracking ref.
             tip = cohort._git(
                 job.repo,

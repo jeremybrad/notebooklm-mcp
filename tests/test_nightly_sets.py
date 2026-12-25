@@ -48,7 +48,7 @@ def test_overlap_or_missing_pins_before_execution(tmp_path, monkeypatch, index):
 from tests.test_nightly_readme import pilot  # noqa: F401
 
 
-def test_bound_repository_after_failed_set(pilot, tmp_path, capsys):
+def test_bound_repository_after_failed_set(pilot, tmp_path, capsys, monkeypatch):
     args, remote, calls, root, *_ = pilot
     # The first set fails before preparation. The second uses a real local
     # Git repository, temporary map and receipt, and simulated Drive.
@@ -60,6 +60,15 @@ def test_bound_repository_after_failed_set(pilot, tmp_path, capsys):
     assert rows[1]["status"] == "success"
     assert remote.snapshot.content == b"# Second\n"
     calls.clear()
+    from notebooklm_mcp.doc_refresh import publication_cohort
+    original_git = publication_cohort._git
+
+    def refuse_fetch(repo, *command):
+        if command[0] == "fetch":
+            pytest.fail("wrong repository fetched")
+        return original_git(repo, *command)
+
+    monkeypatch.setattr(publication_cohort, "_git", refuse_fetch)
     wrong = ["wrong" if token == root.name else token for token in valid]
     assert sets.main(["publish", *wrong]) == 1
     assert not calls
